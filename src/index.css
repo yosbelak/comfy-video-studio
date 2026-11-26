@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-bg: #08080a;
+  --color-panel: #101013;
+  --color-raised: #18181d;
+  --color-line: #222228;
+  --color-line-strong: #303038;
+  --color-mute: #6b6b76;
+  --color-soft: #a5a5b0;
+  --color-text: #eeeef2;
+
+  /* tungsten amber: the studio key light; red is the recording tally */
+  --color-accent: #ffb547;
+  --color-accent-strong: #ffa21f;
+  --color-accent-soft: #ffb5471f;
+  --color-tally: #ff4d4d;
+  --color-violet: #9d8cff;
+  --color-teal: #4fd1c5;
+  --color-ok: #6bd88e;
+  --color-warn: #f4c95d;
+  --color-danger: #f26464;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+button, label, [role=tab] { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+@media (pointer: coarse) { input, textarea, select { font-size: 16px !important; } }
+
+::selection { background: #ffb54755; }
+
+/* native range input, themed */
+input[type=range].range {
+  -webkit-appearance: none; appearance: none; background: transparent; width: 100%; height: 18px; cursor: pointer;
+}
+input[type=range].range::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--color-accent) var(--pct, 50%), var(--color-line-strong) var(--pct, 50%)); }
+input[type=range].range::-moz-range-track { height: 4px; border-radius: 4px; background: var(--color-line-strong); }
+input[type=range].range::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--color-accent); }
+input[type=range].range::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px #0008; }
+input[type=range].range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+input[type=range].range:focus-visible { outline: none; }
+input[type=range].range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--color-accent-soft); }
+
+@keyframes pulse-bar { 0%, 100% { transform: scaleY(.35) } 50% { transform: scaleY(1) } }
+.eq-bar { animation: pulse-bar 1s ease-in-out infinite; transform-origin: bottom; }
+
+@keyframes indeterminate { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+.indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
+
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+/* film-strip edge for the takes rail */
+.sprockets { background-image: radial-gradient(circle at 50% 50%, #08080a 2.2px, transparent 2.6px); background-size: 100% 12px; }
+@keyframes tally { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+.tally { animation: tally 1.2s ease-in-out infinite; }
+kbd { font-family: var(--font-mono); }

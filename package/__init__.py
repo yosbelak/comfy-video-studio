@@ -1,0 +1,151 @@
+"""Comfy Video Studio: an H3 audio+video studio served by ComfyUI at /video/.
+
+Routes (same origin as ComfyUI, so phones on the LAN / Tailscale work without CORS):
+  GET    /video/                 the web app (dist/)
+  GET    /video/api/info         version
+  GET    /video/api/library      every clip record
+  PUT    /video/api/clip/{id}    create or replace one record
+  DELETE /video/api/clip/{id}    remove a record; its file moves to output/video_studio/.trash
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import time
+
+from aiohttp import web
+from server import PromptServer
+import folder_paths
+
+VERSION = "1.0.0"
+HERE = os.path.dirname(os.path.realpath(__file__))
+DIST = os.path.join(HERE, "dist")
+INDEX = os.path.join(DIST, "index.html")
+
+DATA_DIR = os.path.join(folder_paths.get_user_directory(), "video_studio")
+LIBRARY = os.path.join(DATA_DIR, "library.json")
+OUT_ROOT = "video_studio"  # subfolder of the output directory that the studio owns
+_lock = asyncio.Lock()
+
+routes = PromptServer.instance.routes
+
+
+def _read_library():
+    try:
+        with open(LIBRARY, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and isinstance(data.get("clips"), list) else {"clips": []}
+    except FileNotFoundError:
+        return {"clips": []}
+
+
+def _write_library(data):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = LIBRARY + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    # keep one backup of the previous state: the library is the only index of the user's clips
+    if os.path.isfile(LIBRARY):
+        shutil.copyfile(LIBRARY, LIBRARY + ".bak")
+    os.replace(tmp, LIBRARY)
+
+
+def _owned_path(ref):
+    """Absolute path of an output-folder file the studio owns, or None (never touches files elsewhere)."""
+    if not isinstance(ref, dict) or ref.get("type") != "output":
+        return None
+    sub = (ref.get("subfolder") or "").replace("\\", "/").strip("/")
+    if not (sub == OUT_ROOT or sub.startswith(OUT_ROOT + "/")):
+        return None
+    root = os.path.realpath(folder_paths.get_output_directory())
+    path = os.path.realpath(os.path.join(root, sub, ref.get("filename") or ""))
+    if not path.startswith(os.path.join(root, OUT_ROOT) + os.sep) or not os.path.isfile(path):
+        return None
+    return path
+
+
+def _clip_files(clip):
+    return [p for p in (_owned_path(r) for r in [clip.get("video")]) if p]
+
+
+@routes.get("/video")
+async def video_redirect(request):
+    raise web.HTTPFound("/video/")
+
+
+@routes.get("/video/")
+async def video_index(request):
+    if not os.path.isfile(INDEX):
+        return web.Response(status=500, text="Comfy Video Studio: dist/ is missing. Reinstall the release zip.")
+    return web.FileResponse(INDEX, headers={"Cache-Control": "no-cache"})
+
+
+@routes.get("/video/api/info")
+async def video_info(request):
+    return web.json_response({"version": VERSION, "outputRoot": OUT_ROOT})
+
+
+@routes.get("/video/api/library")
+async def library_get(request):
+    async with _lock:
+        return web.json_response(_read_library(), headers={"Cache-Control": "no-store"})
+
+
+@routes.put("/video/api/clip/{id}")
+async def clip_put(request):
+    sid = request.match_info["id"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
+        raise web.HTTPBadRequest(text="bad id")
+    clip = await request.json()
+    if not isinstance(clip, dict):
+        raise web.HTTPBadRequest(text="clip must be an object")
+    clip["id"] = sid
+    clip["updatedAt"] = int(time.time() * 1000)
+    async with _lock:
+        data = _read_library()
+        clips = [s for s in data["clips"] if s.get("id") != sid]
+        old = next((s for s in data["clips"] if s.get("id") == sid), None)
+        clip.setdefault("createdAt", (old or {}).get("createdAt", clip["updatedAt"]))
+        # newest first; an update keeps the clip's place
+        if old is not None:
+            idx = data["clips"].index(old)
+            clips.insert(idx, clip)
+        else:
+            clips.insert(0, clip)
+        data["clips"] = clips
+        _write_library(data)
+    return web.json_response(clip)
+
+
+@routes.delete("/video/api/clip/{id}")
+async def clip_delete(request):
+    sid = request.match_info["id"]
+    async with _lock:
+        data = _read_library()
+        clip = next((s for s in data["clips"] if s.get("id") == sid), None)
+        if clip is None:
+            raise web.HTTPNotFound()
+        # a file shared with another record stays put
+        others = {p for s in data["clips"] if s is not clip for p in _clip_files(s)}
+        trash = os.path.join(folder_paths.get_output_directory(), OUT_ROOT, ".trash")
+        moved = 0
+        for path in _clip_files(clip):
+            if path in others:
+                continue
+            os.makedirs(trash, exist_ok=True)
+            dest = os.path.join(trash, f"{int(time.time())}_{os.path.basename(path)}")
+            shutil.move(path, dest)
+            moved += 1
+        data["clips"] = [s for s in data["clips"] if s is not clip]
+        _write_library(data)
+    return web.json_response({"deleted": sid, "filesMovedToTrash": moved})
+
+
+if os.path.isdir(DIST):
+    routes.static("/video/", DIST)
+
+WEB_DIRECTORY = "./web"
+NODE_CLASS_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {}
+__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

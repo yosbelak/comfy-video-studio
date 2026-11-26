@@ -1,0 +1,9 @@
+[project]
+name = "comfyui-video-studio"
+description = "A video studio for ComfyUI at /video/: MiniMax H3 audio+video takes (text, first frame, first+last frame), live previews, a shared clip library and Extend from the last frame."
+version = "1.0.0"
+dependencies = []
+
+[tool.comfy]
+DisplayName = "Comfy Video Studio"
+includes = ["dist", "web"]

@@ -19,6 +19,9 @@
 ## Features
 
 - **Every H3 mode from one screen.** Leave the frames empty for text to video, drop a first frame for image to video, add a last frame to land on it, or use only a last frame. The mode badge updates as you go.
+- **References & RefMods.** Switch Inputs to **References** to anchor subjects with up to 9 reference images (`<Picture 1..9>`) and 3 reference videos (`<Video 1..3>`) via `MiniMaxH3ReferenceToVideo`, and stack no-training **RefMods** adapters (`models/refmods/`) with per-adapter strength, copies, and master retention.
+- **AI Prompt Enhance & Format H3.** Turn rough shot ideas into structured H3 prompts with a local VLM (`MiniMaxH3AutoPrompt`) or one-click H3 formatting, complete with speech-direction controls.
+- **Movie Editor.** Open the **Movie** tab (<kbd>3</kbd>) to sequence clips from your library into a timeline, preview back-to-back, reorder takes, and export one stitched MP4.
 - **Sound included.** H3 writes the soundtrack, ambience and dialogue with the picture. Describe the sound and quote the lines; it lip-syncs them.
 - **Extend.** One click takes the last frame of a clip and makes it the first frame of the next take, so short clips chain into longer scenes.
 - **Live stage.** The running take plays on the stage with a red REC light, sampler previews and a progress bar. Pick any finished clip to watch it instead; press <kbd>L</kbd> to jump back to the live render.
@@ -29,6 +32,10 @@
 - **Shared library.** Clips are stored on the ComfyUI machine, so every device sees the same library. Favorite, reuse settings and seed, download, and delete one clip, a selection, or everything that is not a favorite (deleted files go to a trash folder).
 - **Keyboard first.** Queue, cancel, scrub through clips, extend, favorite, resize and more without the mouse. Press <kbd>?</kbd> for the list.
 - **Works on phones.** The layout stacks into stage, prompt and takes on a phone, and on iPhone and iPad the page can be added to the home screen.
+
+<p align="center"><img src="docs/screenshots/references.webp" alt="References, RefMods, and AI Enhance controls in Comfy Video Studio" width="100%"><br><sub><b>References, RefMods &amp; AI Enhance</b>: anchor subjects with <code>&lt;Picture 1..9&gt;</code>, stack RefMods adapters, and format or enhance prompts in place.</sub></p>
+
+<p align="center"><img src="docs/screenshots/movie.webp" alt="Movie Editor tab sequencing clips into an exported MP4" width="100%"><br><sub><b>Movie Editor</b>: append takes into a working timeline, preview back-to-back, and export one stitched MP4.</sub></p>
 
 <table>
   <tr>
@@ -70,7 +77,7 @@ On an RTX 3090 with the 10Eros turbo checkpoint: a 5-second 1024×768 take rende
 | <kbd>Space</kbd> · <kbd>←</kbd> <kbd>→</kbd> · <kbd>L</kbd> | Play/pause · previous/next clip · follow the live render |
 | <kbd>E</kbd> · <kbd>R</kbd> · <kbd>F</kbd> · <kbd>D</kbd> · <kbd>Shift</kbd>+<kbd>Del</kbd> | Extend · reuse settings and seed · favorite · download · delete |
 | <kbd>/</kbd> · <kbd>N</kbd> · <kbd>S</kbd> · <kbd>[</kbd> <kbd>]</kbd> · <kbd>T</kbd> | Prompt · new seed · next aspect · length −/+ 1 s · cycle takes |
-| <kbd>1</kbd> <kbd>2</kbd> · <kbd>?</kbd> · <kbd>Esc</kbd> | Studio/Library · all shortcuts · close |
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>?</kbd> · <kbd>Esc</kbd> | Studio/Library/Movie · all shortcuts · close |
 
 On a Mac, <kbd>Ctrl</kbd> is <kbd>⌘</kbd>.
 

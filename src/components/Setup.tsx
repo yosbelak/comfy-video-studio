@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { ChevronDown, Dices, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import { ChevronDown, Dices, Film, ImagePlus, Plus, Trash2, Users, X } from 'lucide-react';
 import { useCreate, ASPECTS, NATIVE_MP, aspectOf, dimsFor, randomSeed } from '@/store/create';
 import { useRuntime } from '@/services/jobs';
 import { comboOptions, comfy } from '@/services/comfyClient';
 import { uploadFrame } from '@/services/library';
 import { BASE_STEPS, framesFor, isTurboModel, modeOf, SPEEDS } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
-import type { Speed } from '@/types/video';
+import type { RefImageSize, Speed } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, IconButton, Input, Kbd, Label, Slider, Toggle, fieldCls } from './ui';
 
@@ -30,19 +30,61 @@ function Section({ title, right, children, defaultOpen = true }: { title: string
   );
 }
 
-/** Left column: frames, shot settings, models. */
+/** Left column: keyframes/references, shot settings, models. */
 export function Setup() {
   const s = useCreate();
   const mode = modeOf(s);
+  const refImages = s.refImages ?? [];
+  const refVideos = s.refVideos ?? [];
+  const hasRefs = refImages.length > 0 || refVideos.length > 0;
+  const [inputTab, setInputTab] = useState<'frames' | 'refs'>(hasRefs ? 'refs' : 'frames');
+  const activeTab = hasRefs ? 'refs' : inputTab;
+
   return (
     <div>
-      <Section title="Frames" right={<span className="font-mono text-[10.5px] text-accent">{mode.toUpperCase()}</span>}>
-        <div className="grid grid-cols-2 gap-2.5">
-          <FrameSlot label="First" value={s.firstFrame} onChange={(v, dims) => s.set({ firstFrame: v, parentId: undefined, ...(dims ? dimsFor(dims[0], dims[1], s.megapixels) : {}) })} />
-          <FrameSlot label="Last" value={s.lastFrame} onChange={(v) => s.set({ lastFrame: v })} />
+      <Section title="Inputs" right={<span className="font-mono text-[10.5px] text-accent">{mode.toUpperCase()}</span>}>
+        <div role="tablist" aria-label="Input mode" className="grid grid-cols-2 rounded-lg border border-line bg-bg p-0.5">
+          <button
+            role="tab"
+            aria-selected={activeTab === 'frames'}
+            onClick={() => {
+              setInputTab('frames');
+              if (hasRefs) s.set({ refImages: [], refVideos: [] });
+            }}
+            className={cn(
+              'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+              activeTab === 'frames' ? 'bg-raised text-text' : 'text-mute hover:text-soft',
+            )}
+          >
+            <ImagePlus className="size-3.5" /> Keyframes
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'refs'}
+            onClick={() => setInputTab('refs')}
+            className={cn(
+              'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-medium transition-colors',
+              activeTab === 'refs' ? 'bg-accent-soft text-accent' : 'text-mute hover:text-soft',
+            )}
+          >
+            <Users className="size-3.5" /> References
+            {hasRefs && <span className="rounded bg-accent/20 px-1 font-mono text-[9.5px]">{refImages.length + refVideos.length}</span>}
+          </button>
         </div>
-        <p className="text-[11px] leading-relaxed text-mute">Empty = text to video. The first frame is stretched to the canvas, so the size snaps to its aspect.</p>
+
+        {activeTab === 'frames' ? (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <FrameSlot label="First" value={s.firstFrame} onChange={(v, dims) => s.set({ firstFrame: v, parentId: undefined, ...(dims ? dimsFor(dims[0], dims[1], s.megapixels) : {}) })} />
+              <FrameSlot label="Last" value={s.lastFrame} onChange={(v) => s.set({ lastFrame: v })} />
+            </div>
+            <p className="text-[11px] leading-relaxed text-mute">Empty = text to video. The first frame is stretched to the canvas, so the size snaps to its aspect.</p>
+          </>
+        ) : (
+          <ReferencesPanel />
+        )}
       </Section>
+      <RefModsSection />
       <Section title="Shot">
         <div>
           <Label hint={`${s.width}×${s.height}`} right={hint('size')}>
@@ -198,6 +240,298 @@ function FrameSlot({ label, value, onChange }: { label: string; value?: string; 
   );
 }
 
+function ReferencesPanel() {
+  const s = useCreate();
+  const refImages = s.refImages ?? [];
+  const refVideos = s.refVideos ?? [];
+  const refSize: RefImageSize = s.refImageSize ?? 'max';
+  const imgInput = useRef<HTMLInputElement>(null);
+  const vidInput = useRef<HTMLInputElement>(null);
+  const [busyImg, setBusyImg] = useState(false);
+  const [busyVid, setBusyVid] = useState(false);
+  const [over, setOver] = useState(false);
+
+  const addImages = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, 9 - refImages.length));
+    if (!list.length) return;
+    setBusyImg(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of list) {
+        const ext = file.type.split('/')[1] || 'png';
+        uploaded.push(await uploadFrame(file, `ref_${Date.now()}_${uploaded.length}.${ext}`));
+      }
+      s.set({ refImages: [...refImages, ...uploaded] });
+    } finally {
+      setBusyImg(false);
+    }
+  };
+
+  const addVideos = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('video/')).slice(0, Math.max(0, 3 - refVideos.length));
+    if (!list.length) return;
+    setBusyVid(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of list) {
+        const ext = file.name.split('.').pop() || 'mp4';
+        uploaded.push(await uploadFrame(file, `refvid_${Date.now()}_${uploaded.length}.${ext}`));
+      }
+      s.set({ refVideos: [...refVideos, ...uploaded] });
+    } finally {
+      setBusyVid(false);
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const files = Array.from(e.dataTransfer.files);
+    void addImages(files);
+    void addVideos(files);
+  };
+
+  return (
+    <div
+      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={onDrop}
+      onPaste={(e) => void addImages(e.clipboardData.files)}
+      className="space-y-3"
+    >
+      <div>
+        <Label
+          hint={`${refImages.length}/9`}
+          right={
+            refImages.length > 0 && (
+              <button onClick={() => s.set({ refImages: [] })} className="text-[10.5px] text-mute hover:text-danger">
+                Clear
+              </button>
+            )
+          }
+        >
+          Reference Images
+        </Label>
+        <div className="grid grid-cols-3 gap-2">
+          {refImages.map((img, i) => (
+            <div key={`${img}-${i}`} className="group relative aspect-square overflow-hidden rounded-lg border border-line-strong bg-bg">
+              <img src={inputUrl(img)} alt={`Picture ${i + 1}`} className="size-full object-cover" />
+              <button
+                aria-label={`Remove Picture ${i + 1}`}
+                onClick={() => s.set({ refImages: refImages.filter((_, j) => j !== i) })}
+                className="absolute top-1 right-1 rounded-md bg-black/75 p-0.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100"
+              >
+                <X className="size-3" />
+              </button>
+              <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1 font-mono text-[9px] text-white/90">&lt;Picture {i + 1}&gt;</span>
+            </div>
+          ))}
+          {refImages.length < 9 && (
+            <button
+              onClick={() => imgInput.current?.click()}
+              disabled={busyImg}
+              className={cn(
+                'flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-bg text-[10.5px] text-mute hover:border-accent/60 hover:text-soft',
+                over ? 'border-accent' : 'border-line-strong',
+              )}
+            >
+              <ImagePlus className="size-4" />
+              {busyImg ? 'Uploading…' : 'Add image'}
+            </button>
+          )}
+        </div>
+        <input ref={imgInput} type="file" accept="image/*" multiple hidden onChange={(e) => e.target.files && void addImages(e.target.files)} />
+      </div>
+
+      <div>
+        <Label
+          hint={`${refVideos.length}/3 · 24fps`}
+          right={
+            refVideos.length < 3 && (
+              <Button size="sm" variant="ghost" busy={busyVid} onClick={() => vidInput.current?.click()}>
+                <Film className="size-3" /> Add video
+              </Button>
+            )
+          }
+        >
+          Reference Videos
+        </Label>
+        {refVideos.length === 0 ? (
+          <div className="text-[11px] text-mute">Optional motion/style video (auto-unpacked via GetVideoComponents).</div>
+        ) : (
+          <div className="space-y-1.5">
+            {refVideos.map((vid, i) => (
+              <div key={`${vid}-${i}`} className="flex items-center gap-2 rounded-lg border border-line bg-bg px-2 py-1.5">
+                <Film className="size-3.5 shrink-0 text-accent" />
+                <span className="font-mono text-[10px] text-accent">&lt;Video {i + 1}&gt;</span>
+                <span className="min-w-0 flex-1 truncate text-[11px] text-soft">{vid.split('/').pop()}</span>
+                <button aria-label={`Remove Video ${i + 1}`} onClick={() => s.set({ refVideos: refVideos.filter((_, j) => j !== i) })} className="text-mute hover:text-danger">
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <input ref={vidInput} type="file" accept="video/*" multiple hidden onChange={(e) => e.target.files && void addVideos(e.target.files)} />
+      </div>
+
+      <div>
+        <Label hint={refSize === 'max' ? '2048px short edge' : 'scaled to canvas'}>Ref Image Size</Label>
+        <div role="radiogroup" aria-label="Reference image size" className="grid grid-cols-2 gap-1.5">
+          {([
+            ['max', 'Max (Crisp faces)'],
+            ['match', 'Match (Faster)'],
+          ] as const).map(([val, label]) => (
+            <button
+              key={val}
+              role="radio"
+              aria-checked={refSize === val}
+              onClick={() => s.set({ refImageSize: val })}
+              className={cn(
+                'h-8 rounded-lg border px-2 text-[11px] font-medium',
+                refSize === val ? 'border-accent/70 bg-accent-soft text-accent' : 'border-line text-soft hover:border-line-strong',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <p className="text-[11px] leading-relaxed text-mute">
+        Uses <span className="font-mono text-soft">MiniMaxH3ReferenceToVideo</span>. Tag subjects in your prompt as <span className="font-mono text-soft">&lt;Picture 1&gt;</span> or{' '}
+        <span className="font-mono text-soft">&lt;Video 1&gt;</span>.
+      </p>
+    </div>
+  );
+}
+
+function RefModsSection() {
+  const s = useCreate();
+  const info = useRuntime((r) => r.objectInfo);
+  const available = useMemo(
+    () => comboOptions(info, 'MiniMaxH3RefModsLoader', 'mod_1').filter((x) => x && x !== '(none)'),
+    [info],
+  );
+  const mods = s.refMods ?? [];
+  const activeCount = mods.filter((m) => m.name && m.name !== '(none)' && m.strength > 0).length;
+  const retention = s.refModRetention ?? 1.0;
+  const installed = !info || Boolean(info.MiniMaxH3RefModsLoader && info.MiniMaxH3RefModApply);
+
+  return (
+    <Section
+      title="RefMods"
+      defaultOpen={activeCount > 0}
+      right={
+        activeCount > 0 ? (
+          <span className="font-mono text-[10.5px] text-accent">{activeCount} active</span>
+        ) : (
+          <span className="font-mono text-[10px] text-mute">{available.length} avail</span>
+        )
+      }
+    >
+      {!installed ? (
+        <div className="text-[11px] text-mute">ComfyUI-MiniMaxH3Mod nodes not detected on server.</div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-mute">No-training reference adapters (models/refmods/)</span>
+            {mods.length < 8 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={available.length === 0}
+                onClick={() => s.set({ refMods: [...mods, { name: available[0] ?? '', strength: 1.0, copies: 1 }] })}
+              >
+                <Plus className="size-3.5" /> Add
+              </Button>
+            )}
+          </div>
+          {available.length === 0 && <div className="text-[11px] text-mute">No .safetensors RefMods found in models/refmods/.</div>}
+          <div className="space-y-2">
+            {mods.map((m, i) => {
+              const upd = (p: Partial<typeof m>) => s.set({ refMods: mods.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+              return (
+                <div key={i} className="rounded-lg border border-line bg-bg p-2">
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={`RefMod ${i + 1}`}
+                      className={cn(fieldCls, 'h-8 min-w-0 flex-1 py-0 text-xs')}
+                      value={m.name}
+                      onChange={(e) => upd({ name: e.target.value })}
+                    >
+                      {!available.includes(m.name) && m.name && <option value={m.name}>{m.name} (missing)</option>}
+                      {available.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                    <IconButton label="Remove RefMod" onClick={() => s.set({ refMods: mods.filter((_, j) => j !== i) })}>
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  </div>
+                  <div className="mt-2 grid grid-cols-[1fr_auto] items-center gap-2">
+                    <Slider label="Strength" value={m.strength} min={0} max={1} step={0.05} onChange={(v) => upd({ strength: v })} format={(v) => v.toFixed(2)} />
+                    <div className="flex flex-col items-end">
+                      <span className="text-[10px] text-mute">Copies</span>
+                      <div className="mt-0.5 flex items-center gap-1">
+                        {[1, 2, 3].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => upd({ copies: c })}
+                            className={cn(
+                              'h-6 w-6 rounded border font-mono text-[10px]',
+                              (m.copies ?? 1) === c ? 'border-accent/70 bg-accent-soft text-accent' : 'border-line text-mute hover:text-soft',
+                            )}
+                          >
+                            {c}×
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {mods.length > 0 && (
+            <div>
+              <Slider
+                label="Master Retention"
+                value={retention}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(v) => s.set({ refModRetention: v })}
+                format={(v) => v.toFixed(2)}
+              />
+              <div className="mt-1 flex flex-wrap gap-2 text-[10.5px]">
+                {([
+                  [1.0, 'Full (1.0)'],
+                  [0.7, 'Partial (0.7)'],
+                  [0.4, 'Attribute (0.4)'],
+                  [0.15, 'Weak (0.15)'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => s.set({ refModRetention: val })}
+                    className={cn('underline-offset-2 hover:underline', Math.abs(retention - val) < 0.01 ? 'text-accent' : 'text-mute hover:text-soft')}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
 function Models() {
   const s = useCreate();
   const info = useRuntime((r) => r.objectInfo);
@@ -205,6 +539,7 @@ function Models() {
     () => ({
       unet: comboOptions(info, 'UNETLoader', 'unet_name').filter((x) => /h3/i.test(x) && !/image/i.test(x)),
       clip: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /minimax|h3/i.test(x)),
+      vlm: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x)),
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),
     }),
@@ -229,6 +564,10 @@ function Models() {
       <div>
         <Label>Text encoder</Label>
         {sel('Text encoder', s.textEncoder, opts.clip, (v) => s.set({ textEncoder: v }))}
+      </div>
+      <div>
+        <Label hint="for AI Enhance">Prompt Enhancer VLM</Label>
+        {sel('Prompt Enhancer VLM', s.vlmModel, opts.vlm, (v) => s.set({ vlmModel: v }))}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div>

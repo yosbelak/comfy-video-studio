@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { VideoParams } from '@/types/video';
+import type { MusicMode, SpeechMode, VideoParams } from '@/types/video';
 import type { ObjectInfo } from '@/types/comfy';
 import { comboOptions } from '@/services/comfyClient';
-import { DEFAULTS } from '@/lib/graph';
+import { DEFAULT_VLM, DEFAULTS } from '@/lib/graph';
 
-export type View = 'studio' | 'library';
+export type View = 'studio' | 'library' | 'movie';
 
 export const ASPECTS = [
   { label: '16:9', w: 16, h: 9 },
@@ -40,6 +40,10 @@ interface CreateState extends VideoParams {
   count: number;
   /** set by Extend: the clip whose last frame is the first frame */
   parentId?: string;
+  /** VLM used by AI Prompt Enhancer (ComfyUI-H3-AutoPrompt) */
+  vlmModel: string;
+  speechMode: SpeechMode;
+  musicMode: MusicMode;
   set: (p: Partial<CreateState>) => void;
 }
 
@@ -62,9 +66,17 @@ export const useCreate = create<CreateState>()(
       interpolate: false,
       firstFrame: undefined,
       lastFrame: undefined,
+      refImages: [],
+      refVideos: [],
+      refImageSize: 'max',
+      refMods: [],
+      refModRetention: 1.0,
+      vlmModel: DEFAULT_VLM,
+      speechMode: 'only if in direction',
+      musicMode: 'auto',
       set,
     }),
-    { name: 'video-studio-create', version: 1 },
+    { name: 'video-studio-create', version: 2 },
   ),
 );
 

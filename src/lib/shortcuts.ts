@@ -31,6 +31,7 @@ export const SHORTCUTS = {
   takes: { keys: 't', label: 'Takes ×1 → ×2 → ×4', group: 'Settings' },
   studio: { keys: '1', label: 'Studio', group: 'App' },
   library: { keys: '2', label: 'Library', group: 'App' },
+  movie: { keys: '3', label: 'Movie Editor', group: 'App' },
   help: { keys: '?', label: 'Show shortcuts', group: 'App', inInputs: false },
   close: { keys: 'escape', label: 'Close / leave the field', group: 'App', inInputs: true },
 } satisfies Record<string, Shortcut>;

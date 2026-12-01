@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Clapperboard, Download, FastForward, Heart, Radio, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Clapperboard, Download, FastForward, FileCode2, Heart, ListPlus, Radio, RotateCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useCreate, useUi } from '@/store/create';
-import { useRuntime, cancelJob } from '@/services/jobs';
+import { useMovie } from '@/store/movie';
+import { useRuntime, cancelJob, notify } from '@/services/jobs';
 import { useLibrary, fileUrl } from '@/services/library';
 import { generate } from '@/services/generate';
+import { enhanceWithVlm, quickFormatPrompt } from '@/services/enhance';
 import { download, extend, pick, remove, removeMany, reuse, toggleFavorite } from '@/services/actions';
 import { framesFor, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
-import type { Clip, Job } from '@/types/video';
+import type { Clip, Job, SpeechMode } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, Empty, IconButton, Kbd, Progress, TextArea } from './ui';
 import { Setup } from './Setup';
@@ -37,7 +39,7 @@ function useStage() {
   const follow = useUi((s) => s.followLive);
   const stageId = useUi((s) => s.stageId);
   const clips = useLibrary((s) => s.clips);
-  const running = useMemo(() => Object.values(jobs).find((j) => j.status === 'running'), [jobs]);
+  const running = useMemo(() => Object.values(jobs).find((j) => j.status === 'running' && j.kind === 'video'), [jobs]);
   const clip = useMemo(() => clips.find((c) => c.id === stageId) ?? clips[0], [clips, stageId]);
   return { live: follow && running ? running : undefined, clip, running };
 }
@@ -46,11 +48,11 @@ function Stage() {
   const { live, clip, running } = useStage();
   return (
     <div className="flex min-h-0 flex-1 flex-col p-3 max-lg:flex-none">
-      <div className="relative flex items-center justify-center overflow-hidden rounded-xl bg-black ring-1 ring-line max-lg:aspect-video lg:min-h-[220px] lg:flex-1">
+      <div className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-xl bg-black ring-1 ring-line max-lg:aspect-video lg:min-h-[140px] lg:flex-1">
         {live ? (
           <LiveView job={live} />
         ) : clip ? (
-          <video id="stage-video" key={clip.id} src={fileUrl(clip.video)} controls autoPlay loop playsInline className="absolute inset-0 size-full object-contain" />
+          <video id="stage-video" key={clip.id} src={fileUrl(clip.video)} controls muted loop playsInline preload="metadata" className="absolute inset-0 size-full object-contain" />
         ) : (
           <Empty icon={<Clapperboard className="size-5" />} title="Nothing on the stage yet">
             Write a prompt below and press <Kbd keys={keys('queue')} className="align-middle" />.
@@ -69,16 +71,21 @@ function Stage() {
 
 function LiveView({ job }: { job: Job }) {
   const pct = job.max ? Math.round((job.value / job.max) * 100) : null;
+  const stepText = job.max ? `step ${job.value}/${job.max} · ${pct}%` : null;
   return (
     <>
-      {job.preview ? <img src={job.preview} alt="Live preview" className="absolute inset-0 size-full object-contain" /> : <span className="text-xs text-mute">{job.nodeLabel ?? 'Starting'}…</span>}
+      {job.preview ? (
+        <img src={job.preview} alt="Live preview" className="absolute inset-0 size-full object-contain" />
+      ) : (
+        <span className="text-xs text-mute">{job.nodeLabel ?? 'Starting'}…</span>
+      )}
       <div className="absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent p-3 text-[11.5px] text-white">
         <span className="tally size-2 rounded-full bg-tally" />
         <span className="font-semibold tracking-wider">REC</span>
         <span className="truncate text-white/70">{job.label}</span>
         <span className="ml-auto font-mono text-white/80">
           {job.nodeLabel}
-          {pct !== null && ` · ${pct}%`}
+          {stepText && ` · ${stepText}`}
         </span>
         <IconButton label="Cancel take" className="text-white/80 hover:bg-white/10" onClick={() => void cancelJob(job.promptId)}>
           <X className="size-4" />
@@ -93,7 +100,7 @@ function ClipBar({ clip }: { clip: Clip }) {
   const [busy, setBusy] = useState(false);
   const p = clip.params;
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-semibold">{clip.title}</div>
         <div className="mt-0.5 truncate font-mono text-[10.5px] text-mute">
@@ -101,9 +108,21 @@ function ClipBar({ clip }: { clip: Clip }) {
           {clip.renderMs ? ` · ${Math.round(clip.renderMs / 1000)} s render` : ''}
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        <Button size="sm" variant="soft" busy={busy} title="Extend from the last frame (E)" onClick={() => (setBusy(true), void extend(clip).finally(() => setBusy(false)))}>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button size="sm" variant="soft" busy={busy} className="shrink-0 whitespace-nowrap" title="Extend from the last frame (E)" onClick={() => (setBusy(true), void extend(clip).finally(() => setBusy(false)))}>
           <FastForward className="size-3.5" /> Extend
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="shrink-0 whitespace-nowrap"
+          title="Append this clip to your Movie timeline"
+          onClick={() => {
+            useMovie.getState().append(clip.id);
+            notify('ok', `Added “${clip.title}” to Movie timeline.`);
+          }}
+        >
+          <ListPlus className="size-3.5" /> + Movie
         </Button>
         <IconButton label="Reuse settings + seed (R)" onClick={() => reuse(clip)}>
           <RotateCcw className="size-4" />
@@ -122,27 +141,102 @@ function ClipBar({ clip }: { clip: Clip }) {
   );
 }
 
+const SPEECH_CYCLE: { value: SpeechMode; label: string }[] = [
+  { value: 'only if in direction', label: 'Speech: Auto' },
+  { value: 'no speech', label: 'Speech: Silent' },
+  { value: 'invent a line', label: 'Speech: Invent' },
+];
+
 function Composer() {
   const s = useCreate();
   const mode = modeOf(s);
+  const [enhancing, setEnhancing] = useState(false);
+  const refImages = s.refImages ?? [];
+  const refVideos = s.refVideos ?? [];
+  const tags = [
+    ...refImages.map((_, i) => `<Picture ${i + 1}>`),
+    ...refVideos.map((_, i) => `<Video ${i + 1}>`),
+  ];
+
+  const insertTag = (tag: string) => {
+    const cur = s.prompt;
+    const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+    s.set({ prompt: `${cur}${sep}${tag} ` });
+    document.getElementById('prompt')?.focus();
+  };
+
+  const cycleSpeech = () => {
+    const idx = SPEECH_CYCLE.findIndex((x) => x.value === s.speechMode);
+    const next = SPEECH_CYCLE[(idx + 1) % SPEECH_CYCLE.length];
+    s.set({ speechMode: next.value });
+  };
+
+  const speechLabel = SPEECH_CYCLE.find((x) => x.value === s.speechMode)?.label ?? 'Speech: Auto';
+
   return (
     <div className="border-t border-line bg-panel/60 p-3">
       <div className="rounded-xl border border-line-strong bg-bg focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent-soft">
+        {tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-line/70 px-2.5 py-1.5">
+            <span className="text-[10px] font-medium tracking-wider text-mute uppercase">Insert tag:</span>
+            {tags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => insertTag(tag)}
+                className="rounded-md border border-accent/40 bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] text-accent hover:bg-accent/25"
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+        )}
         <TextArea
           id="prompt"
           autoGrow
           rows={3}
           value={s.prompt}
           onChange={(e) => s.set({ prompt: e.target.value })}
-          placeholder="A woman in a red coat walks through a rainy neon street at night, talking to the camera, her lips moving on every word: “I told you it would rain.” Rain hiss, distant traffic."
-          className="max-h-60 border-0 bg-transparent focus:ring-0"
+          placeholder={
+            mode === 'r2v'
+              ? 'Describe the scene using <Picture 1> or <Video 1>, or click AI Enhance / Format H3 to build a structured MiniMax H3 prompt.'
+              : 'Describe the shot and sound, or click AI Enhance to expand a rough idea with your local Qwen3-VL model.'
+          }
+          className="max-h-36 border-0 bg-transparent focus:ring-0"
         />
         <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
           <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] text-accent">{MODE_LABEL[mode]}</span>
           <span className="font-mono text-[10.5px] text-mute">
             {s.width}×{s.height} · {s.seconds} s
           </span>
-          <span className="text-[10.5px] text-mute max-sm:hidden">Describe the sound; say who talks and quote the line.</span>
+          <button
+            type="button"
+            onClick={cycleSpeech}
+            title="Controls dialogue/silence for Prompt Enhancer (prevents random talking in silent scenes)"
+            className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[10px] text-soft hover:border-line-strong hover:text-text"
+          >
+            {speechLabel}
+          </button>
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Instantly format into MiniMax H3's structured schema with soundscape & music fields (zero VRAM)"
+            onClick={() => quickFormatPrompt()}
+          >
+            <FileCode2 className="size-3.5" /> Format H3
+          </Button>
+          <Button
+            size="sm"
+            variant="soft"
+            busy={enhancing}
+            title="Use local Qwen3-VL (MiniMaxH3AutoPrompt) to inspect your frame/reference and write a full H3 prompt"
+            onClick={() => {
+              setEnhancing(true);
+              void enhanceWithVlm().finally(() => setEnhancing(false));
+            }}
+          >
+            <Wand2 className="size-3.5" /> AI Enhance
+          </Button>
           <div className="ml-auto flex items-center gap-2">
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">
               {[1, 2, 4].map((n) => (
@@ -180,17 +274,24 @@ function TakesRail() {
           </div>
           <div className="space-y-1.5">
             {queue.map((j) => (
-              <div key={j.promptId} className="rounded-lg border border-line bg-bg p-2">
+              <div
+                key={j.promptId}
+                onClick={j.status === 'running' ? () => useUi.getState().set({ followLive: true }) : undefined}
+                className={cn('rounded-lg border border-line bg-bg p-2', j.status === 'running' && 'cursor-pointer hover:border-line-strong')}
+              >
                 <div className="flex items-center gap-2">
                   {j.status === 'running' && <span className="tally size-1.5 shrink-0 rounded-full bg-tally" />}
                   <span className="truncate text-[12px]">{j.label}</span>
                   <span className={cn('ml-auto shrink-0 font-mono text-[10px]', j.status === 'error' ? 'text-danger' : 'text-mute')}>{j.status === 'running' ? (j.max ? `${Math.round((j.value / j.max) * 100)}%` : '…') : j.status}</span>
                   {j.status !== 'error' && (
-                    <button aria-label="Cancel" title="Cancel" onClick={() => void cancelJob(j.promptId)} className="text-mute hover:text-danger">
+                    <button aria-label="Cancel" title="Cancel" onClick={(e) => (e.stopPropagation(), void cancelJob(j.promptId))} className="text-mute hover:text-danger">
                       <X className="size-3.5" />
                     </button>
                   )}
                 </div>
+                {j.status === 'running' && j.preview && (
+                  <img src={j.preview} alt="Live preview" className="mt-1.5 aspect-video w-full rounded bg-black object-contain" />
+                )}
                 {j.status === 'running' && <Progress value={j.value} max={j.max} className="mt-1.5" />}
                 {j.error && <div className="mt-1 line-clamp-2 text-[10.5px] text-danger">{j.error}</div>}
               </div>

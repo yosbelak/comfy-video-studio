@@ -7,12 +7,15 @@ import { SHORTCUTS, prettyKeys } from '@/lib/shortcuts';
 import { cn } from '@/lib/cn';
 import { StudioView } from './Studio';
 import { LibraryView } from './LibraryView';
+import { MovieView } from './MovieView';
 import { ShortcutHelp, useShortcuts } from './Shortcuts';
 import { IconButton, Kbd } from './ui';
+import { useMovie } from '@/store/movie';
 
 const TABS: { view: View; label: string; keys: string }[] = [
   { view: 'studio', label: 'Studio', keys: SHORTCUTS.studio.keys },
   { view: 'library', label: 'Library', keys: SHORTCUTS.library.keys },
+  { view: 'movie', label: 'Movie', keys: SHORTCUTS.movie.keys },
 ];
 
 export default function App() {
@@ -39,7 +42,9 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
-      <main className={cn('min-h-0 flex-1', view === 'studio' ? 'overflow-y-auto lg:overflow-hidden' : 'overflow-y-auto')}>{view === 'studio' ? <StudioView /> : <LibraryView />}</main>
+      <main className={cn('min-h-0 flex-1', view === 'studio' || view === 'movie' ? 'overflow-y-auto lg:overflow-hidden' : 'overflow-y-auto')}>
+        {view === 'studio' ? <StudioView /> : view === 'movie' ? <MovieView /> : <LibraryView />}
+      </main>
       <ShortcutHelp />
       <Toasts />
     </div>
@@ -51,6 +56,7 @@ function TopBar() {
   const jobs = useRuntime((s) => s.jobs);
   const err = useLibrary((s) => s.error);
   const view = useUi((s) => s.view);
+  const movieCount = useMovie((s) => s.clipIds.length);
   const active = useMemo(() => Object.values(jobs).filter((j) => j.status === 'running' || j.status === 'queued'), [jobs]);
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
@@ -64,6 +70,7 @@ function TopBar() {
         {TABS.map((t) => (
           <button key={t.view} role="tab" aria-selected={view === t.view} onClick={() => useUi.getState().set({ view: t.view })} className={cn('flex h-7 items-center gap-2 rounded-md px-3 text-[12.5px] font-medium', view === t.view ? 'bg-raised text-text' : 'text-mute hover:text-soft')}>
             {t.label}
+            {t.view === 'movie' && movieCount > 0 && <span className="rounded bg-accent-soft px-1 font-mono text-[10px] text-accent">{movieCount}</span>}
             <Kbd keys={prettyKeys(t.keys)} className="max-md:hidden" />
           </button>
         ))}

@@ -12,6 +12,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import tempfile
 import time
 
 from aiohttp import web
@@ -140,6 +142,87 @@ async def clip_delete(request):
         data["clips"] = [s for s in data["clips"] if s is not clip]
         _write_library(data)
     return web.json_response({"deleted": sid, "filesMovedToTrash": moved})
+
+
+@routes.post("/video/api/concat")
+async def movie_concat(request):
+    body = await request.json()
+    clip_ids = body.get("clipIds") if isinstance(body, dict) else None
+    title = str((body or {}).get("title") or "Movie").strip()[:80] or "Movie"
+    if not isinstance(clip_ids, list) or len(clip_ids) < 2:
+        raise web.HTTPBadRequest(text="clipIds must contain at least 2 clip IDs")
+
+    async with _lock:
+        data = _read_library()
+        by_id = {c.get("id"): c for c in data["clips"]}
+        paths = []
+        clips_used = []
+        for cid in clip_ids:
+            c = by_id.get(cid)
+            if not c:
+                raise web.HTTPNotFound(text=f"clip not found: {cid}")
+            p = _owned_path(c.get("video"))
+            if not p:
+                raise web.HTTPNotFound(text=f"video file missing for clip: {cid}")
+            paths.append(p)
+            clips_used.append(c)
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise web.HTTPInternalServerError(text="ffmpeg not found in PATH")
+
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", title).strip("_")[:40] or "movie"
+    out_dir = os.path.join(folder_paths.get_output_directory(), OUT_ROOT)
+    os.makedirs(out_dir, exist_ok=True)
+    out_name = f"movie_{slug}_{int(time.time())}.mp4"
+    out_path = os.path.join(out_dir, out_name)
+
+    def _run_ffmpeg():
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+            for p in paths:
+                safe = p.replace("\\", "/").replace("'", "'\\''")
+                tf.write(f"file '{safe}'\n")
+            list_path = tf.name
+        try:
+            # Fast stream-copy concat first
+            res = subprocess.run(
+                [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c", "copy", out_path],
+                capture_output=True, text=True, timeout=180,
+            )
+            if res.returncode != 0 or not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
+                # Re-encode fallback if clip codecs/fps differ
+                res2 = subprocess.run(
+                    [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", out_path],
+                    capture_output=True, text=True, timeout=600,
+                )
+                if res2.returncode != 0:
+                    raise RuntimeError(res2.stderr[-400:] or res.stderr[-400:] or "ffmpeg concat failed")
+        finally:
+            try:
+                os.remove(list_path)
+            except OSError:
+                pass
+
+    await asyncio.to_thread(_run_ffmpeg)
+
+    first_params = dict(clips_used[0].get("params") or {})
+    total_sec = sum(float((c.get("params") or {}).get("seconds") or 5) for c in clips_used)
+    first_params["seconds"] = round(total_sec, 1)
+    now_ms = int(time.time() * 1000)
+    new_clip = {
+        "id": f"mov_{int(time.time())}_{os.urandom(3).hex()}",
+        "title": title,
+        "video": {"filename": out_name, "subfolder": OUT_ROOT, "type": "output"},
+        "createdAt": now_ms,
+        "updatedAt": now_ms,
+        "mode": clips_used[0].get("mode") or "t2v",
+        "params": first_params,
+    }
+    async with _lock:
+        data = _read_library()
+        data["clips"].insert(0, new_clip)
+        _write_library(data)
+    return web.json_response(new_clip)
 
 
 if os.path.isdir(DIST):

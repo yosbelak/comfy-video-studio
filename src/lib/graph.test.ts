@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildVideoPrompt, DEFAULTS, framesFor, modeOf, SPEEDS } from './graph';
+import { buildConcatPrompt, buildEnhancePrompt, buildVideoPrompt, DEFAULT_VLM, DEFAULTS, formatH3Prompt, framesFor, modeOf, SPEEDS } from './graph';
 import type { VideoParams } from '@/types/video';
 
 const base: VideoParams = { prompt: 'a fox', width: 1344, height: 768, seconds: 5, seed: 1, speed: 'taomate3', ...DEFAULTS, model: 'h3\some_base_int8.safetensors', loras: [], sparse: false, interpolate: false };
@@ -71,5 +71,66 @@ describe('buildVideoPrompt', () => {
     expect(g.sigmas.class_type).toBe('BasicScheduler');
     expect(g.sigmas.inputs.steps).toBe(8);
     expect(g.shift.inputs.shift_video).toBe(12);
+  });
+
+  it('reference-to-video: uses MiniMaxH3ReferenceToVideo with ref_image_size=max and GetVideoComponents', () => {
+    const p: VideoParams = { ...base, refImages: ['video_studio/face.png'], refVideos: ['video_studio/motion.mp4'], refImageSize: 'max' };
+    const g = buildVideoPrompt(p);
+    linksOk(g);
+    expect(modeOf(p)).toBe('r2v');
+    expect(g.cond.class_type).toBe('MiniMaxH3ReferenceToVideo');
+    expect(g.cond.inputs.ref_image_size).toBe('max');
+    expect(g.cond.inputs['ref_images.ref_image_0']).toEqual(['ref_img_0', 0]);
+    expect(g.ref_vid_0.class_type).toBe('LoadVideo');
+    expect(g.ref_vid_comp_0.class_type).toBe('GetVideoComponents');
+    expect(g.cond.inputs['ref_videos.ref_video_0']).toEqual(['ref_vid_comp_0', 0]);
+    expect(g.cond.inputs['ref_video_audios.ref_video_audio_0']).toEqual(['ref_vid_comp_0', 1]);
+  });
+
+  it('refmods: wires MiniMaxH3RefModsLoader -> MiniMaxH3RefModApply -> BasicGuider', () => {
+    const p: VideoParams = { ...base, refMods: [{ name: 'vanellope_example', strength: 0.85, copies: 2 }], refModRetention: 0.7 };
+    const g = buildVideoPrompt(p);
+    linksOk(g);
+    expect(g.refmods_loader.class_type).toBe('MiniMaxH3RefModsLoader');
+    expect(g.refmods_loader.inputs.mod_1).toBe('vanellope_example');
+    expect(g.refmods_loader.inputs.strength_1).toBe(0.85);
+    expect(g.refmods_loader.inputs.copies_1).toBe(2);
+    expect(g.refmods_loader.inputs.mod_2).toBe('(none)');
+    expect(g.refmods_apply.class_type).toBe('MiniMaxH3RefModApply');
+    expect(g.refmods_apply.inputs.retention).toBe(0.7);
+    expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
+  });
+});
+
+describe('prompt enhancer', () => {
+  it('buildEnhancePrompt wires local VLM -> MiniMaxH3AutoPrompt -> PreviewAny', () => {
+    const g = buildEnhancePrompt({ direction: 'a cat', vlmModel: DEFAULT_VLM, seconds: 5, speech: 'no speech', music: 'N/A', seed: 42, refImages: ['video_studio/ref.png'] });
+    linksOk(g);
+    expect(g.vlm.inputs.type).toBe('stable_diffusion');
+    expect(g.auto.class_type).toBe('MiniMaxH3AutoPrompt');
+    expect(g.auto.inputs.first_frame).toEqual(['first', 0]);
+    expect(g.out.class_type).toBe('PreviewAny');
+  });
+
+  it('formatH3Prompt produces structured R2V and T2V schemas with soundscape', () => {
+    const r2v = formatH3Prompt('<Picture 1> smiling', { refImages: ['a.png'], speech: 'no speech', music: 'N/A' });
+    expect(r2v).toContain('subject_definitions:');
+    expect(r2v).toContain('<Picture 1>');
+    expect(r2v).toContain('overall_soundscape:');
+    expect(r2v).toContain('No speech');
+    const t2v = formatH3Prompt('rain on neon street', { speech: 'only if in direction', music: 'auto' });
+    expect(t2v).toContain('integrated_multimodal_description: [Shot 1]');
+    expect(t2v).toContain('non_diegetic_music:');
+  });
+
+  it('buildConcatPrompt wires LoadVideo -> ConcatenateVideo -> SaveVideo', () => {
+    const g = buildConcatPrompt(['video_studio/a.mp4', 'video_studio/b.mp4'], 'video_studio/movie_test');
+    linksOk(g);
+    expect(g.vid_0.class_type).toBe('LoadVideo');
+    expect(g.vid_1.class_type).toBe('LoadVideo');
+    expect(g.concat.class_type).toBe('ConcatenateVideo');
+    expect(g.concat.inputs['videos.video0']).toEqual(['vid_0', 0]);
+    expect(g.concat.inputs['videos.video1']).toEqual(['vid_1', 0]);
+    expect(g.save.class_type).toBe('SaveVideo');
   });
 });

@@ -38,6 +38,7 @@ function run(id: ShortcutId, e: KeyboardEvent) {
     }
     case 'studio': return useUi.getState().set({ view: 'studio' });
     case 'library': return useUi.getState().set({ view: 'library' });
+    case 'movie': return useUi.getState().set({ view: 'movie' });
     case 'help': return useUi.getState().set({ help: !useUi.getState().help });
     case 'close':
       if (useUi.getState().help) return useUi.getState().set({ help: false });

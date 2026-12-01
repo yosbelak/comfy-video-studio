@@ -4,7 +4,7 @@
  * Settings come from the user's tested workflows (see memory: h3-maxres-bench, restyle-pipeline).
  */
 import type { ApiNode, ApiPrompt, InputValue } from '@/types/comfy';
-import type { Mode, Speed, VideoParams } from '@/types/video';
+import type { Mode, MusicMode, SpeechMode, Speed, VideoParams } from '@/types/video';
 
 export const FPS = 24;
 
@@ -13,14 +13,21 @@ export function framesFor(seconds: number): number {
   return Math.max(5, Math.ceil((seconds * FPS - 5) / 17) * 17 + 5);
 }
 
-export function modeOf(p: Pick<VideoParams, 'firstFrame' | 'lastFrame'>): Mode {
+export function modeOf(p: Pick<VideoParams, 'firstFrame' | 'lastFrame' | 'refImages' | 'refVideos'>): Mode {
+  if ((p.refImages?.length ?? 0) > 0 || (p.refVideos?.length ?? 0) > 0) return 'r2v';
   if (p.firstFrame && p.lastFrame) return 'fl2v';
   if (p.firstFrame) return 'i2v';
   if (p.lastFrame) return 'l2v';
   return 't2v';
 }
 
-export const MODE_LABEL: Record<Mode, string> = { t2v: 'Text → video', i2v: 'Image → video', fl2v: 'First + last frame', l2v: 'End on frame' };
+export const MODE_LABEL: Record<Mode, string> = {
+  t2v: 'Text → video',
+  i2v: 'Image → video',
+  fl2v: 'First + last frame',
+  l2v: 'End on frame',
+  r2v: 'Reference → video',
+};
 
 // shift: 768p lightx2v LoRAs were trained at video shift 6, everything else uses the base 12 (audio is 3 for all)
 export const SPEEDS: Record<Speed, { label: string; lora?: string; sigmas?: string; steps?: number; shift: number }> = {
@@ -93,19 +100,72 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.vae = n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
   g.audio_vae = n('VAELoader', 'H3 audio VAE', { vae_name: p.audioVae });
 
-  const cond: Record<string, InputValue> = { clip: ['free_before', 0], vae: ['vae', 0], prompt: p.prompt, width: p.width, height: p.height, length: framesFor(p.seconds) };
-  if (p.firstFrame) {
-    g.first = n('LoadImage', 'First frame', { image: p.firstFrame });
-    cond.first_frame = ['first', 0];
+  const refImages = (p.refImages ?? []).filter(Boolean).slice(0, 9);
+  const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
+  if (refImages.length > 0 || refVideos.length > 0) {
+    const cond: Record<string, InputValue> = {
+      clip: ['free_before', 0],
+      vae: ['vae', 0],
+      audio_vae: ['audio_vae', 0],
+      prompt: p.prompt,
+      width: p.width,
+      height: p.height,
+      length: framesFor(p.seconds),
+      ref_image_size: p.refImageSize ?? 'max',
+    };
+    refImages.forEach((img, i) => {
+      const id = `ref_img_${i}`;
+      g[id] = n('LoadImage', `Ref image ${i + 1}`, { image: img });
+      cond[`ref_images.ref_image_${i}`] = [id, 0];
+    });
+    refVideos.forEach((vid, i) => {
+      const lid = `ref_vid_${i}`;
+      const cid = `ref_vid_comp_${i}`;
+      g[lid] = n('LoadVideo', `Ref video ${i + 1}`, { file: vid });
+      g[cid] = n('GetVideoComponents', `Unpack ref video ${i + 1}`, { video: [lid, 0] });
+      cond[`ref_videos.ref_video_${i}`] = [cid, 0];
+      cond[`ref_video_audios.ref_video_audio_${i}`] = [cid, 1];
+    });
+    g.cond = n('MiniMaxH3ReferenceToVideo', 'H3 reference conditioning', cond);
+  } else {
+    const cond: Record<string, InputValue> = { clip: ['free_before', 0], vae: ['vae', 0], prompt: p.prompt, width: p.width, height: p.height, length: framesFor(p.seconds) };
+    if (p.firstFrame) {
+      g.first = n('LoadImage', 'First frame', { image: p.firstFrame });
+      cond.first_frame = ['first', 0];
+    }
+    if (p.lastFrame) {
+      g.last = n('LoadImage', 'Last frame', { image: p.lastFrame });
+      cond.last_frame = ['last', 0];
+    }
+    g.cond = n('MiniMaxH3ImageToVideo', 'H3 conditioning', cond);
   }
-  if (p.lastFrame) {
-    g.last = n('LoadImage', 'Last frame', { image: p.lastFrame });
-    cond.last_frame = ['last', 0];
+
+  let conditioning: [string, number] = ['cond', 0];
+  const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
+  if (refMods.length > 0) {
+    const loaderInputs: Record<string, InputValue> = { show_info: false };
+    for (let i = 1; i <= 8; i++) {
+      const m = refMods[i - 1];
+      loaderInputs[`mod_${i}`] = m ? m.name : '(none)';
+      loaderInputs[`strength_${i}`] = m ? m.strength : 1.0;
+      loaderInputs[`copies_${i}`] = m ? Math.max(1, Math.min(10, Math.round(m.copies ?? 1))) : 1;
+    }
+    g.refmods_loader = n('MiniMaxH3RefModsLoader', 'Load H3 RefMods', loaderInputs);
+    g.refmods_apply = n('MiniMaxH3RefModApply', 'Apply H3 RefMod', {
+      conditioning,
+      mods: ['refmods_loader', 0],
+      override: false,
+      retention: p.refModRetention ?? 1.0,
+      curve_direction: 'constant',
+      scramble_seed: -1,
+      curve_shape: 'linear',
+      curve_value: 1.0,
+    });
+    conditioning = ['refmods_apply', 0];
   }
-  g.cond = n('MiniMaxH3ImageToVideo', 'H3 conditioning', cond);
 
   g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
-  g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: ['shift', 0], conditioning: ['cond', 0] });
+  g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: ['shift', 0], conditioning });
   g.sampler = n('KSamplerSelect', 'Sampler', { sampler_name: 'euler' });
   const steps = speed.steps ?? p.steps ?? BASE_STEPS;
   g.sigmas = speed.sigmas
@@ -125,4 +185,104 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.video = n('CreateVideo', 'Create video', { images: frames, audio: ['decode_audio', 0], fps: p.interpolate ? FPS * 2 : FPS });
   g.save = n('SaveVideo', 'Save video', { video: ['video', 0], filename_prefix: prefix, format: 'auto', 'format.codec': 'auto' });
   return g;
+}
+
+export interface EnhanceOptions {
+  direction: string;
+  vlmModel: string;
+  seconds: number;
+  speech: SpeechMode;
+  music: MusicMode;
+  seed: number;
+  firstFrame?: string;
+  lastFrame?: string;
+  refImages?: string[];
+}
+
+export const DEFAULT_VLM = 'qwen3vl_4b_uncensored_int8_convrot.safetensors';
+
+/** Local VLM prompt enhancer graph (ComfyUI-H3-AutoPrompt -> PreviewAny). */
+export function buildEnhancePrompt(opts: EnhanceOptions): ApiPrompt {
+  const g: ApiPrompt = {};
+  g.vlm = n('CLIPLoader', 'Prompt VLM', { clip_name: opts.vlmModel, type: 'stable_diffusion', device: 'default' });
+  const inputs: Record<string, InputValue> = {
+    clip: ['vlm', 0],
+    direction: opts.direction,
+    duration: opts.seconds,
+    shots: 1,
+    speech: opts.speech,
+    speech_language: 'English',
+    music: opts.music,
+    temperature: 0.7,
+    max_length: 1024,
+    seed: opts.seed,
+  };
+  const primaryImage = opts.firstFrame ?? opts.refImages?.[0];
+  if (primaryImage) {
+    g.first = n('LoadImage', 'Reference frame', { image: primaryImage });
+    inputs.first_frame = ['first', 0];
+  }
+  if (!opts.refImages?.length && opts.lastFrame) {
+    g.last = n('LoadImage', 'Last frame', { image: opts.lastFrame });
+    inputs.last_frame = ['last', 0];
+  }
+  g.auto = n('MiniMaxH3AutoPrompt', 'H3 Auto Prompt', inputs);
+  g.out = n('PreviewAny', 'Enhanced prompt', { source: ['auto', 0] });
+  return g;
+}
+
+/** Concatenate uploaded input videos using ComfyUI core LoadVideo -> ConcatenateVideo -> SaveVideo. */
+export function buildConcatPrompt(videoFiles: string[], prefix = 'video_studio/movie'): ApiPrompt {
+  const g: ApiPrompt = {};
+  const inputs: Record<string, InputValue> = { codec: 'auto' };
+  videoFiles.forEach((file, i) => {
+    const id = `vid_${i}`;
+    g[id] = n('LoadVideo', `Clip ${i + 1}`, { file });
+    inputs[`videos.video${i}`] = [id, 0];
+  });
+  g.concat = n('ConcatenateVideo', 'Concatenate clips', inputs);
+  g.save = n('SaveVideo', 'Save movie', { video: ['concat', 0], filename_prefix: prefix, format: 'auto', 'format.codec': 'auto' });
+  return g;
+}
+
+/** Instant zero-VRAM formatter into MiniMax H3's structured multimodal schema (enforces Gotcha #7). */
+export function formatH3Prompt(
+  raw: string,
+  opts: { refImages?: string[]; refVideos?: string[]; speech?: SpeechMode; music?: MusicMode } = {},
+): string {
+  const text = raw.trim();
+  const nImg = (opts.refImages ?? []).filter(Boolean).length;
+  const nVid = (opts.refVideos ?? []).filter(Boolean).length;
+  const silent = opts.speech === 'no speech';
+  const soundscape = silent
+    ? 'Natural environmental ambience and subtle realistic room tone only. No speech, no dialogue, no talking, no voices.'
+    : 'Natural environmental ambience matching the scene, crisp foley and realistic spatial acoustics.';
+  const music = opts.music === 'N/A' ? 'N/A' : 'N/A';
+
+  if (nImg > 0 || nVid > 0) {
+    if (/^subject_definitions:/m.test(text) && /^overall_soundscape:/m.test(text)) return text;
+    const defs: string[] = [];
+    for (let i = 1; i <= nImg; i++) {
+      defs.push(`<Picture ${i}> is reference subject ${i}. Preserve their exact facial features, hair, and styling.`);
+    }
+    for (let i = 1; i <= nVid; i++) {
+      defs.push(`<Video ${i}> provides reference motion, pacing, and camera movement.`);
+    }
+    const body = text || (nImg > 0 ? `Live-action cinematic medium shot featuring the subject from <Picture 1> in natural lighting with smooth, realistic motion.` : 'Live-action cinematic shot with natural motion and lighting.');
+    return [
+      `subject_definitions:\n${defs.join('\n')}`,
+      `summary:\n[reference generation] Live-action scene referencing ${[...Array.from({ length: nImg }, (_, i) => `<Picture ${i + 1}>`), ...Array.from({ length: nVid }, (_, i) => `<Video ${i + 1}>`)].join(', ')}.`,
+      `detailed_description:\n${body}${silent && !/mouth closed|silent/i.test(body) ? ' The subject keeps their mouth closed and remains silent.' : ''}`,
+      `overall_soundscape:\n${soundscape}`,
+      `non_diegetic_music:\n${music}`,
+    ].join('\n\n');
+  }
+
+  if (/^integrated_multimodal_description:/m.test(text) && /^overall_soundscape:/m.test(text)) return text;
+  const body = text || 'Live-action cinematic shot with natural lighting, realistic motion, and steady camera movement.';
+  return [
+    `integrated_multimodal_description: [Shot 1] ${body}${silent && !/mouth closed|silent/i.test(body) ? ' The subject keeps their mouth closed and remains silent.' : ''}`,
+    `overall_soundscape: ${soundscape}`,
+    `non_diegetic_music: ${music}`,
+  ].join('\n\n');
 }

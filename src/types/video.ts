@@ -3,13 +3,22 @@ import type { ImageRef } from './comfy';
 /** A file ComfyUI serves through /view (output, input or temp folder). */
 export type FileRef = ImageRef;
 
-/** Which frames anchor the take; picked from the frames the user dropped in. */
-export type Mode = 't2v' | 'i2v' | 'fl2v' | 'l2v';
+/** Which frames/references anchor the take. */
+export type Mode = 't2v' | 'i2v' | 'fl2v' | 'l2v' | 'r2v';
 export type Speed = 'taomate3' | 'lightx2v4' | 'lightx2v8' | 'hyperflow8' | 'none';
+export type RefImageSize = 'max' | 'match';
+export type SpeechMode = 'only if in direction' | 'no speech' | 'invent a line';
+export type MusicMode = 'auto' | 'N/A';
 
 export interface LoraPick {
   name: string;
   strength: number;
+}
+
+export interface RefModPick {
+  name: string;
+  strength: number;
+  copies?: number;
 }
 
 export interface VideoParams {
@@ -34,6 +43,16 @@ export interface VideoParams {
   /** input-folder names ("video_studio/x.png") */
   firstFrame?: string;
   lastFrame?: string;
+  /** reference images (<Picture 1..9>) for MiniMaxH3ReferenceToVideo */
+  refImages?: string[];
+  /** reference videos (<Video 1..3>) unpacked via LoadVideo -> GetVideoComponents */
+  refVideos?: string[];
+  /** 'max' keeps up to 2048px short edge (prevents face melting) */
+  refImageSize?: RefImageSize;
+  /** ComfyUI-MiniMaxH3Mod RefMods (up to 8) */
+  refMods?: RefModPick[];
+  /** Master retention multiplier on MiniMaxH3RefModApply (0..1) */
+  refModRetention?: number;
 }
 
 export interface Clip {
@@ -50,7 +69,7 @@ export interface Clip {
   renderMs?: number;
 }
 
-export type JobKind = 'video';
+export type JobKind = 'video' | 'enhance';
 
 export interface Job {
   promptId: string;

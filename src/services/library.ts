@@ -57,7 +57,7 @@ export async function deleteClip(id: string) {
 export const newClipId = () => newId(16);
 export const fileUrl = (ref: FileRef) => comfy.viewUrl(ref);
 
-/** Upload a frame to input/video_studio and return the LoadImage name. */
+/** Upload a frame or reference file to input/video_studio and return the loader name. */
 export async function uploadFrame(blob: Blob, name: string): Promise<string> {
   const r = await comfy.uploadImage(blob, { filename: name, subfolder: 'video_studio' });
   return r.subfolder ? `${r.subfolder}/${r.name}` : r.name;

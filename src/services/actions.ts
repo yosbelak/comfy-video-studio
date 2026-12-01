@@ -36,8 +36,17 @@ export function reuse(clip: Clip) {
 export async function extend(clip: Clip) {
   try {
     const frame = await uploadFrame(await lastFrameOf(clip.video), `last_${clip.id}.png`);
-    // keep the look, start from where this clip ends
-    useCreate.getState().set({ ...clip.params, loras: clip.params.loras ?? [], firstFrame: frame, lastFrame: undefined, parentId: clip.id, prompt: clip.params.prompt });
+    // keep the look, start from where this clip ends (switch out of R2V so firstFrame takes over)
+    useCreate.getState().set({
+      ...clip.params,
+      loras: clip.params.loras ?? [],
+      refImages: [],
+      refVideos: [],
+      firstFrame: frame,
+      lastFrame: undefined,
+      parentId: clip.id,
+      prompt: clip.params.prompt,
+    });
     notify('info', 'Last frame is now the first frame. Write what happens next.');
     focusPrompt();
   } catch (e) {

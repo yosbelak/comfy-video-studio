@@ -31,6 +31,11 @@ export function generate(count = useCreate.getState().count) {
     interpolate: s.interpolate,
     firstFrame: s.firstFrame,
     lastFrame: s.lastFrame,
+    refImages: s.refImages,
+    refVideos: s.refVideos,
+    refImageSize: s.refImageSize ?? 'max',
+    refMods: (s.refMods ?? []).filter((m) => m.name && m.name !== '(none)'),
+    refModRetention: s.refModRetention ?? 1.0,
   };
   const seeds = batchSeeds(s.seed, count, s.randomizeSeed);
   if (s.randomizeSeed) s.set({ seed: randomSeed() });

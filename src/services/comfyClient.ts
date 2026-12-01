@@ -97,6 +97,11 @@ export class ComfyClient {
     ws.onopen = () => {
       const wasReconnect = this.attempt > 0;
       this.attempt = 0;
+      try {
+        ws.send(JSON.stringify({ type: 'feature_flags', data: { supports_preview_metadata: true } }));
+      } catch {
+        // ignore if socket closed immediately
+      }
       this.setState('open');
       if (wasReconnect) void this.reconcileTracked();
     };

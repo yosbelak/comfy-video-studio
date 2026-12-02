@@ -544,6 +544,7 @@ function Models() {
       vlm: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x)),
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),
+      detector: comboOptions(info, 'H3FaceTrackCrop', 'detector'),
     }),
     [info],
   );
@@ -662,6 +663,53 @@ function Models() {
       <div className="flex flex-col gap-2.5">
         <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (faster at 768p)" />
         <Toggle checked={s.interpolate} onChange={(v) => s.set({ interpolate: v })} label="RIFE ×2 → 48 fps" />
+        <Toggle checked={Boolean(s.faceRefine)} onChange={(v) => s.set({ faceRefine: v })} label="FaceRefine Plus (Stitch + Flow Lock + Tone)" />
+        {s.faceRefine && (
+          <div className="space-y-2 rounded-lg border border-line/70 bg-surface/40 p-2.5">
+            <div>
+              <Slider
+                label="Refine strength"
+                value={s.faceRefineStrength ?? 0.3}
+                min={0.1}
+                max={0.6}
+                step={0.05}
+                onChange={(v) => s.set({ faceRefineStrength: v })}
+                format={(v) => v.toFixed(2)}
+                hint="0.15 light touch-up, 0.30 default identity refine"
+              />
+              <div className="mt-1 flex gap-2 text-[10.5px]">
+                {([
+                  [0.15, 'Light (0.15)'],
+                  [0.3, 'Default (0.30)'],
+                  [0.45, 'Strong (0.45)'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => s.set({ faceRefineStrength: val })}
+                    className={cn('underline-offset-2 hover:underline', Math.abs((s.faceRefineStrength ?? 0.3) - val) < 0.01 ? 'text-accent' : 'text-mute hover:text-soft')}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <Label hint="ultralytics/bbox">Face detector</Label>
+              {opts.detector.length > 0 ? (
+                sel('Face detector', s.faceRefineDetector || 'face_yolov8m.pt', opts.detector, (v) => s.set({ faceRefineDetector: v }))
+              ) : (
+                <input
+                  aria-label="Face detector"
+                  type="text"
+                  className={cn(fieldCls, 'h-8 font-mono text-xs')}
+                  value={s.faceRefineDetector || 'face_yolov8m.pt'}
+                  onChange={(e) => s.set({ faceRefineDetector: e.target.value })}
+                />
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </Section>
   );

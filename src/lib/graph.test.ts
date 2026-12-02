@@ -112,6 +112,19 @@ describe('buildVideoPrompt', () => {
     expect(g.sigmas.inputs.max_raw_t).toBe(0.93);
     expect(g.decode.class_type).toBe('DWD Decode');
   });
+
+  it('faceRefine wires H3FaceTrackCrop -> H3InjectVideoLatent -> H3FaceStitchPlus -> H3FaceFlowLock -> H3FaceToneMatch', () => {
+    const g = buildVideoPrompt({ ...base, faceRefine: true, faceRefineStrength: 0.3, refImages: ['video_studio/face.png'] });
+    linksOk(g);
+    expect(g.fr_track.class_type).toBe('H3FaceTrackCrop');
+    expect(g.fr_track.inputs.identity_reference).toEqual(['ref_img_0', 0]);
+    expect(g.fr_inject.class_type).toBe('H3InjectVideoLatent');
+    expect(g.fr_sigmas.inputs.denoise).toBe(0.3);
+    expect(g.fr_stitch.class_type).toBe('H3FaceStitchPlus');
+    expect(g.fr_flowlock.class_type).toBe('H3FaceFlowLock');
+    expect(g.fr_tonematch.class_type).toBe('H3FaceToneMatch');
+    expect(g.video.inputs.images).toEqual(['fr_tonematch', 0]);
+  });
 });
 
 describe('prompt enhancer', () => {

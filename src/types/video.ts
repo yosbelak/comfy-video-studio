@@ -41,6 +41,12 @@ export interface VideoParams {
   sparse: boolean;
   /** RIFE x2 to 48 fps */
   interpolate: boolean;
+  /** Optional H3 FaceRefine Plus pass (Track -> H3 img2img -> Stitch Plus -> Flow Lock -> Tone Match) */
+  faceRefine?: boolean;
+  /** FaceRefine img2img denoise strength (0.15 light, 0.30 default) */
+  faceRefineStrength?: number;
+  /** Ultralytics face detector filename for H3FaceTrackCrop / H3FaceToneMatch */
+  faceRefineDetector?: string;
   /** input-folder names ("video_studio/x.png") */
   firstFrame?: string;
   lastFrame?: string;

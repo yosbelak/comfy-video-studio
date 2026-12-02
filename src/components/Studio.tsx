@@ -216,6 +216,7 @@ function Composer() {
   const speedInfo = speedFor(s);
   const extras = [
     s.sparse ? 'Sparse' : '',
+    s.faceRefine ? `FaceRefine (${(s.faceRefineStrength ?? 0.3).toFixed(2)})` : '',
     s.interpolate ? 'RIFE 48fps' : '',
     s.loras.length ? `${s.loras.length} LoRA` : '',
     s.refMods?.length ? `${s.refMods.length} RefMod` : '',

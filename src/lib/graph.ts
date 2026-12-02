@@ -218,6 +218,105 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.decode_audio = n('VAEDecodeAudio', 'Decode audio', { samples: ['free_after', 0], vae: ['audio_vae', 0] });
 
   let frames: [string, number] = ['decode', 0];
+  if (p.faceRefine) {
+    const detector = p.faceRefineDetector || 'face_yolov8m.pt';
+    const denoise = Math.max(0.05, Math.min(0.85, p.faceRefineStrength ?? 0.3));
+    const trackInputs: Record<string, InputValue> = {
+      images: frames,
+      detector,
+      confidence: 0.35,
+      crop_factor: 2.5,
+      canvas_width: 768,
+      canvas_height: 768,
+      canvas_mode: 'auto_capped_768',
+      smooth_window: 21,
+      size_smooth_window: 51,
+      smooth_method: 'gaussian',
+      size_mode: 'per_frame',
+    };
+    if (refImages.length > 0) trackInputs.identity_reference = ['ref_img_0', 0];
+    g.fr_track = n('H3FaceTrackCrop', 'Face track & crop', trackInputs);
+
+    if (refImages.length > 0) {
+      const frCond: Record<string, InputValue> = {
+        clip: ['free_before', 0],
+        vae: ['vae', 0],
+        audio_vae: ['audio_vae', 0],
+        prompt: p.prompt,
+        width: ['fr_track', 4],
+        height: ['fr_track', 5],
+        length: ['fr_track', 6],
+        ref_image_size: p.refImageSize ?? 'max',
+      };
+      refImages.forEach((_, i) => {
+        frCond[`ref_images.ref_image_${i}`] = [`ref_img_${i}`, 0];
+      });
+      g.fr_cond = n('MiniMaxH3ReferenceToVideo', 'FaceRefine conditioning', frCond);
+    } else {
+      g.fr_cond = n('MiniMaxH3ImageToVideo', 'FaceRefine conditioning', {
+        clip: ['free_before', 0],
+        vae: ['vae', 0],
+        prompt: p.prompt,
+        width: ['fr_track', 4],
+        height: ['fr_track', 5],
+        length: ['fr_track', 6],
+      });
+    }
+
+    g.fr_inject = n('H3InjectVideoLatent', 'Inject face crops', {
+      av_latent: ['fr_cond', 1],
+      images: ['fr_track', 0],
+      vae: ['vae', 0],
+    });
+    g.fr_noise = n('RandomNoise', 'FaceRefine seed', { noise_seed: (p.seed + 1) >>> 0 });
+    g.fr_guider = n('BasicGuider', 'FaceRefine guider', { model: ['shift', 0], conditioning: ['fr_cond', 0] });
+    const frSteps = Math.max(4, speed.steps ?? 8);
+    g.fr_sigmas = n('BasicScheduler', `FaceRefine (${Math.round(denoise * 100)}%)`, {
+      model: ['shift', 0],
+      scheduler: 'simple',
+      steps: frSteps,
+      denoise,
+    });
+    g.fr_sample = n('SamplerCustomAdvanced', 'FaceRefine sampling', {
+      noise: ['fr_noise', 0],
+      guider: ['fr_guider', 0],
+      sampler: ['sampler', 0],
+      sigmas: ['fr_sigmas', 0],
+      latent_image: ['fr_inject', 0],
+    });
+    g.fr_free = n('PixaromaFreeVram', 'Free VRAM (before face decode)', { value: ['fr_sample', 0], FreeVramState: FREE });
+    g.fr_decode = n('VAEDecode', 'Decode refined faces', { samples: ['fr_free', 0], vae: ['vae', 0] });
+    g.fr_stitch = n('H3FaceStitchPlus', 'Face stitch plus', {
+      base_images: frames,
+      refined_crops: ['fr_decode', 0],
+      transform: ['fr_track', 1],
+      paste_region: 'face_only',
+      mask_dilation: 24,
+      feather: 24,
+      tone_mode: 'freq_sep',
+      lowpass_face_frac: 0.15,
+      detail_gain: 1.1,
+      blend: 1.0,
+      undetected_frames: 'fade_out',
+    });
+    g.fr_flowlock = n('H3FaceFlowLock', 'Face flow lock (anti-wobble)', {
+      base_images: frames,
+      refined_images: ['fr_stitch', 0],
+      sigma_frac: 0.0067,
+      threshold: 4.0,
+      base_offset: 0,
+    });
+    g.fr_tonematch = n('H3FaceToneMatch', 'Face tone match', {
+      source_images: frames,
+      processed_images: ['fr_flowlock', 0],
+      sigma_luma_frac: 0.01,
+      sigma_chroma_frac: 0.0033,
+      source_offset: 0,
+      lip_fix: true,
+      face_detector: detector,
+    });
+    frames = ['fr_tonematch', 0];
+  }
   if (p.interpolate) {
     g.rife_model = n('FrameInterpolationModelLoader', 'RIFE', { model_name: 'rife_v4.26.safetensors' });
     g.rife = n('FrameInterpolate', 'RIFE x2', { interp_model: ['rife_model', 0], images: frames, multiplier: 2 });

@@ -79,7 +79,7 @@ export function speedFor(p: Pick<VideoParams, 'model' | 'speed'>): SpeedSpec {
 
 export const DEFAULTS = {
   model: 'h3\\10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors',
-  textEncoder: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
+  textEncoder: 'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
   videoVae: 'minimax_h3_video_vae_int8_convrot.safetensors',
   audioVae: 'minimax_h3_audio_vae_fp32.safetensors',
 };
@@ -141,7 +141,9 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   }
   g.shift = n('MiniMaxH3SigmaShift', 'Sigma shift', { model, shift_video: speed.shift, shift_audio: 3 });
 
-  g.clip = n('CLIPLoader', 'H3 text encoder', { clip_name: p.textEncoder, type: 'minimax', device: 'default' });
+  g.clip = /\.gguf$/i.test(p.textEncoder)
+    ? n('CLIPLoaderGGUF', 'H3 text encoder (GGUF)', { clip_name: p.textEncoder, type: 'minimax' })
+    : n('CLIPLoader', 'H3 text encoder', { clip_name: p.textEncoder, type: 'minimax', device: 'default' });
   // free whatever the previous job (often Krea2) left loaded before the 15 GB encoder comes in
   g.free_before = n('PixaromaFreeVram', 'Free VRAM (before)', { value: ['clip', 0], FreeVramState: FREE });
   g.vae = n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });

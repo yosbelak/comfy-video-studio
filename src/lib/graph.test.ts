@@ -128,6 +128,13 @@ describe('buildVideoPrompt', () => {
     expect(g.fr_tonematch.class_type).toBe('H3FaceToneMatch');
     expect(g.video.inputs.images).toEqual(['fr_tonematch', 0]);
   });
+
+  it('gguf text encoder routes through CLIPLoaderGGUF', () => {
+    const g = buildVideoPrompt({ ...base, textEncoder: 'qwen3vl_32b_minimax_h3-Q4_K_M.gguf' });
+    linksOk(g);
+    expect(g.clip.class_type).toBe('CLIPLoaderGGUF');
+    expect(g.clip.inputs).toEqual({ clip_name: 'qwen3vl_32b_minimax_h3-Q4_K_M.gguf', type: 'minimax' });
+  });
 });
 
 describe('prompt enhancer', () => {

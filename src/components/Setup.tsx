@@ -560,7 +560,7 @@ function Models() {
   const opts = useMemo(
     () => ({
       unet: [PI_H3_2STEP_MODEL, ...comboOptions(info, 'UNETLoader', 'unet_name').filter((x) => /h3/i.test(x) && !/image/i.test(x))],
-      clip: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /minimax|h3/i.test(x)),
+      clip: Array.from(new Set([...comboOptions(info, 'CLIPLoader', 'clip_name'), ...comboOptions(info, 'CLIPLoaderGGUF', 'clip_name')])).filter((x) => /minimax|h3/i.test(x)),
       vlm: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x)),
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),

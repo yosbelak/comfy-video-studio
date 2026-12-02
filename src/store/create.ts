@@ -125,7 +125,10 @@ export function repairModels(info: ObjectInfo | null) {
   const fix: Partial<VideoParams> = {};
   for (const [key, node, input] of MODEL_INPUTS) {
     if (key === 'model' && s.model === PI_H3_2STEP_MODEL) continue;
-    const opts = comboOptions(info, node, input);
+    const opts =
+      key === 'textEncoder'
+        ? [...comboOptions(info, node, input), ...comboOptions(info, 'CLIPLoaderGGUF', 'clip_name')]
+        : comboOptions(info, node, input);
     if (opts.length && !opts.includes(s[key]) && opts.includes(DEFAULTS[key])) fix[key] = DEFAULTS[key];
   }
   if (Object.keys(fix).length) s.set(fix);

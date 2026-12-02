@@ -35,6 +35,9 @@ export async function enhanceWithRef2VA(): Promise<boolean> {
     } catch {
       if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
     }
+    if (res.status === 405) {
+      throw new Error('ComfyUI needs a restart once to load the new /video/api/enhance-ref2va route (HTTP 405).');
+    }
     if (!res.ok) throw new Error(data.error || text || `HTTP ${res.status}`);
     if (!data.prompt?.trim()) throw new Error('Qwen 3.8-27B-Ref2VA returned an empty prompt');
     useCreate.getState().set({ prompt: data.prompt.trim() });

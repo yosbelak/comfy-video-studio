@@ -278,9 +278,29 @@ def _free_comfy_vram():
         pass
 
 
+def _detect_lms_endpoint(lms: str | None) -> str | None:
+    """Read the active LM Studio server port from `lms status` (e.g. 1234 or 1235)."""
+    if not lms:
+        return None
+    try:
+        res = subprocess.run([lms, "status"], capture_output=True, text=True, timeout=10)
+        text = (res.stdout or "") + "\n" + (res.stderr or "")
+        m = re.search(r"Server:\s*ON\s*\(port:\s*(\d+)\)", text, re.I)
+        if m:
+            return f"http://127.0.0.1:{m.group(1)}"
+    except Exception:
+        pass
+    return None
+
+
 def get_status(endpoint: str = DEFAULT_ENDPOINT, model: str = DEFAULT_MODEL) -> dict:
     lms = _find_lms()
     loaded = _list_loaded_models(endpoint)
+    if loaded is None and _is_loopback(endpoint):
+        detected = _detect_lms_endpoint(lms)
+        if detected and detected != endpoint:
+            endpoint = detected
+            loaded = _list_loaded_models(endpoint)
     return {
         "endpoint": endpoint,
         "model": model,
@@ -337,6 +357,13 @@ def enhance_prompt(
     loaded_by_us = False
     loaded = _list_loaded_models(endpoint)
 
+    # Auto-detect active LM Studio port (e.g. 1235) if configured loopback port isn't listening
+    if loaded is None and lms and _is_loopback(endpoint):
+        detected = _detect_lms_endpoint(lms)
+        if detected:
+            endpoint = detected
+            loaded = _list_loaded_models(endpoint)
+
     # Free ComfyUI GPU memory before loading a 27B model on 24 GB VRAM
     if _is_loopback(endpoint):
         _free_comfy_vram()
@@ -345,13 +372,16 @@ def enhance_prompt(
         subprocess.run([lms, "server", "start"], capture_output=True, text=True, timeout=30)
         for _ in range(10):
             time.sleep(0.5)
+            detected = _detect_lms_endpoint(lms)
+            if detected:
+                endpoint = detected
             loaded = _list_loaded_models(endpoint)
             if loaded is not None:
                 break
 
     if loaded is None:
         raise RuntimeError(
-            f"Cannot reach local LLM server at {endpoint}. Start LM Studio server (port 1234) or check the endpoint."
+            f"Cannot reach local LLM server at {endpoint}. Start LM Studio server or check the Ref2VA Endpoint setting."
         )
 
     matched_model = next((m for m in loaded if model.lower() in m.lower()), None)

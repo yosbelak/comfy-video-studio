@@ -79,7 +79,7 @@ export function speedFor(p: Pick<VideoParams, 'model' | 'speed'>): SpeedSpec {
 
 export const DEFAULTS = {
   model: 'h3\\10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors',
-  textEncoder: 'qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
+  textEncoder: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
   videoVae: 'minimax_h3_video_vae_int8_convrot.safetensors',
   audioVae: 'minimax_h3_audio_vae_fp32.safetensors',
 };

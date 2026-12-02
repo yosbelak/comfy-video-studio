@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Clapperboard, Keyboard } from 'lucide-react';
-import { initJobs, useRuntime } from '@/services/jobs';
+import { initJobs, notify, useRuntime } from '@/services/jobs';
 import { loadLibrary, useLibrary } from '@/services/library';
 import { repairModels, useUi, type View } from '@/store/create';
 import { SHORTCUTS, prettyKeys } from '@/lib/shortcuts';
@@ -77,6 +77,7 @@ function TopBar() {
       </nav>
       {err && <span className="truncate text-xs text-danger">{err}</span>}
       <div className="ml-auto flex items-center gap-2">
+        <VramBar fast={active.length > 0} />
         {active.length > 0 && (
           <button onClick={() => useUi.getState().set({ view: 'studio', followLive: true })} className="flex h-7 items-center gap-1.5 rounded-full border border-tally/40 bg-tally/10 px-2.5 text-[11.5px] text-[#ff9b9b]" title="Show the live render">
             <span className="tally size-2 rounded-full bg-tally" />
@@ -92,6 +93,82 @@ function TopBar() {
         </IconButton>
       </div>
     </header>
+  );
+}
+
+function VramBar({ fast }: { fast: boolean }) {
+  const [vram, setVram] = useState<{ name: string; usedGb: number; totalGb: number; freeGb: number; pct: number } | null>(null);
+  const [freeing, setFreeing] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        const res = await fetch('/system_stats', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { devices?: { name?: string; vram_total?: number; vram_free?: number }[] };
+        const dev = data.devices?.[0];
+        if (!alive || !dev?.vram_total) return;
+        const total = dev.vram_total;
+        const free = Math.max(0, dev.vram_free ?? 0);
+        const used = Math.max(0, total - free);
+        const gb = 1024 ** 3;
+        setVram({
+          name: (dev.name || 'GPU').replace(/^cuda:\d+\s*/i, '').replace(/\s*:.*$/, ''),
+          usedGb: used / gb,
+          totalGb: total / gb,
+          freeGb: free / gb,
+          pct: Math.min(100, Math.round((used / total) * 100)),
+        });
+      } catch {
+        // ignore transient offline errors
+      }
+    };
+    void poll();
+    const id = setInterval(() => void poll(), fast ? 2000 : 5000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [fast]);
+
+  if (!vram) return null;
+
+  const barColor = vram.pct >= 90 ? 'bg-danger' : vram.pct >= 75 ? 'bg-warn' : 'bg-ok';
+  const freeVram = async () => {
+    if (freeing) return;
+    setFreeing(true);
+    try {
+      await fetch('/free', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ unload_models: true, free_memory: true }),
+      });
+      notify('ok', 'Requested ComfyUI VRAM cleanup.');
+    } catch {
+      notify('error', 'Failed to free ComfyUI VRAM.');
+    } finally {
+      setFreeing(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void freeVram()}
+      disabled={freeing}
+      title={`${vram.name} · ${vram.usedGb.toFixed(1)} / ${vram.totalGb.toFixed(1)} GB (${vram.freeGb.toFixed(1)} GB free) — click to free ComfyUI VRAM`}
+      className="flex h-7 items-center gap-2 rounded-full border border-line bg-bg px-2.5 text-[11px] transition-colors hover:border-line-strong max-sm:hidden"
+    >
+      <span className="font-mono text-[10px] text-mute">VRAM</span>
+      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-raised">
+        <span className={cn('block h-full rounded-full transition-[width] duration-300', barColor)} style={{ width: `${vram.pct}%` }} />
+      </span>
+      <span className={cn('font-mono text-[10.5px]', vram.pct >= 90 ? 'text-danger' : vram.pct >= 75 ? 'text-warn' : 'text-soft')}>
+        {vram.usedGb.toFixed(1)}/{vram.totalGb.toFixed(0)}G
+      </span>
+    </button>
   );
 }
 

@@ -155,94 +155,6 @@ function fmtElapsed(ms: number): string {
   return `${m}m ${s}s`;
 }
 
-interface VramStats {
-  name: string;
-  usedGb: number;
-  totalGb: number;
-  freeGb: number;
-  pct: number;
-}
-
-function VramMeter({ fast }: { fast: boolean }) {
-  const [vram, setVram] = useState<VramStats | null>(null);
-  const [freeing, setFreeing] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const poll = async () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      try {
-        const res = await fetch('/system_stats', { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          devices?: { name?: string; vram_total?: number; vram_free?: number }[];
-        };
-        const dev = data.devices?.[0];
-        if (!alive || !dev?.vram_total) return;
-        const total = dev.vram_total;
-        const free = Math.max(0, dev.vram_free ?? 0);
-        const used = Math.max(0, total - free);
-        const gb = 1024 ** 3;
-        setVram({
-          name: (dev.name || 'GPU').replace(/^cuda:\d+\s*/i, '').replace(/\s*:.*$/, ''),
-          usedGb: used / gb,
-          totalGb: total / gb,
-          freeGb: free / gb,
-          pct: Math.min(100, Math.round((used / total) * 100)),
-        });
-      } catch {
-        // ignore transient offline errors
-      }
-    };
-    void poll();
-    const id = setInterval(() => void poll(), fast ? 2000 : 5000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [fast]);
-
-  if (!vram) return null;
-
-  const barColor = vram.pct >= 90 ? 'bg-danger' : vram.pct >= 75 ? 'bg-warn' : 'bg-accent';
-  const freeVram = async () => {
-    if (freeing) return;
-    setFreeing(true);
-    try {
-      await fetch('/free', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ unload_models: true, free_memory: true }),
-      });
-      notify('ok', 'Requested ComfyUI VRAM cleanup.');
-    } catch {
-      notify('error', 'Failed to free ComfyUI VRAM.');
-    } finally {
-      setFreeing(false);
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={() => void freeVram()}
-      disabled={freeing}
-      title={`${vram.name} · ${vram.usedGb.toFixed(1)} / ${vram.totalGb.toFixed(1)} GB used (${vram.freeGb.toFixed(1)} GB free) — click to free ComfyUI VRAM`}
-      className="flex h-8 w-28 flex-col justify-center gap-1 rounded-lg border border-line bg-bg/70 px-2 text-left transition-colors hover:border-line-strong"
-    >
-      <div className="flex items-center justify-between font-mono text-[9.5px] leading-none">
-        <span className="text-mute">VRAM</span>
-        <span className={cn(vram.pct >= 90 ? 'text-danger' : vram.pct >= 75 ? 'text-warn' : 'text-soft')}>
-          {vram.usedGb.toFixed(1)}/{vram.totalGb.toFixed(0)}G
-        </span>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-raised">
-        <div className={cn('h-full rounded-full transition-[width] duration-300', barColor)} style={{ width: `${vram.pct}%` }} />
-      </div>
-    </button>
-  );
-}
-
 function Composer() {
   const s = useCreate();
   const mode = modeOf(s);
@@ -448,7 +360,6 @@ function Composer() {
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <VramMeter fast={hasLiveWork} />
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">
               {[1, 2, 4].map((n) => (
                 <button key={n} role="radio" aria-checked={s.count === n} onClick={() => s.set({ count: n })} className={cn('h-7 rounded-md px-2 font-mono text-[11px]', s.count === n ? 'bg-raised text-text' : 'text-mute hover:text-soft')}>

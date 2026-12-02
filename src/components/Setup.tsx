@@ -566,9 +566,57 @@ function Models() {
         {sel('Text encoder', s.textEncoder, opts.clip, (v) => s.set({ textEncoder: v }))}
       </div>
       <div>
-        <Label hint="for AI Enhance">Prompt Enhancer VLM</Label>
-        {sel('Prompt Enhancer VLM', s.vlmModel, opts.vlm, (v) => s.set({ vlmModel: v }))}
+        <Label hint="for AI Enhance">Prompt Enhancer</Label>
+        <select
+          aria-label="Prompt Enhancer backend"
+          className={cn(fieldCls, 'h-8.5 py-0 text-xs')}
+          value={s.enhancerBackend ?? 'ref2va'}
+          onChange={(e) => s.set({ enhancerBackend: e.target.value as 'ref2va' | 'vlm' })}
+        >
+          <option value="ref2va">Qwen 3.8-27B-Ref2VA (LM Studio)</option>
+          <option value="vlm">ComfyUI VLM (MiniMaxH3AutoPrompt)</option>
+        </select>
       </div>
+      {(s.enhancerBackend ?? 'ref2va') === 'ref2va' ? (
+        <div className="space-y-2 rounded-lg border border-line/70 bg-surface/40 p-2.5">
+          <div>
+            <Label hint="LM Studio / OpenAI API">Ref2VA Endpoint</Label>
+            <input
+              aria-label="Ref2VA Endpoint"
+              type="text"
+              className={cn(fieldCls, 'h-8 font-mono text-xs')}
+              value={s.ref2vaEndpoint}
+              onChange={(e) => s.set({ ref2vaEndpoint: e.target.value })}
+              placeholder="http://127.0.0.1:1234"
+            />
+          </div>
+          <div>
+            <Label>Ref2VA Model</Label>
+            <input
+              aria-label="Ref2VA Model"
+              type="text"
+              className={cn(fieldCls, 'h-8 font-mono text-xs')}
+              value={s.ref2vaModel}
+              onChange={(e) => s.set({ ref2vaModel: e.target.value })}
+              placeholder="minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-soft">
+            <span>Auto-unload after enhance (frees 24 GB VRAM)</span>
+            <input
+              type="checkbox"
+              checked={s.ref2vaAutoUnload ?? true}
+              onChange={(e) => s.set({ ref2vaAutoUnload: e.target.checked })}
+              className="accent-accent"
+            />
+          </label>
+        </div>
+      ) : (
+        <div>
+          <Label hint="for AI Enhance">Prompt Enhancer VLM</Label>
+          {sel('Prompt Enhancer VLM', s.vlmModel, opts.vlm, (v) => s.set({ vlmModel: v }))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label>Video VAE</Label>

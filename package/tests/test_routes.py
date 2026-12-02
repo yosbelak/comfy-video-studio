@@ -69,6 +69,17 @@ async def main():
         r = await (await c.delete("/video/api/clip/b")).json()
         assert r["filesMovedToTrash"] == 0 and os.path.exists(outside)
         assert (await c.delete("/video/api/clip/zzz")).status == 404
+
+        # Ref2VA status & validation routes
+        st = await (await c.get("/video/api/ref2va/status")).json()
+        assert st["guidesReady"] is True and "endpoint" in st
+        assert (await c.post("/video/api/enhance-ref2va", json={"prompt": ""})).status == 400
+        # Pure message builder works for base T2VA and Ref2VA modes
+        msgs = mod.ref2va_enhancer.build_ref2va_messages(
+            "A rainy alley at dusk", 5, input_dir=TMP, speech="no speech", music="N/A"
+        )
+        assert len(msgs) == 2 and "integrated_multimodal_description" in msgs[0]["content"]
+        assert "STRICTLY NO speech" in msgs[1]["content"][0]["text"]
     print("video studio routes: ok")
 
 

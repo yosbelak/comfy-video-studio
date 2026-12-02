@@ -199,8 +199,8 @@ function Composer() {
           onChange={(e) => s.set({ prompt: e.target.value })}
           placeholder={
             mode === 'r2v'
-              ? 'Describe the scene using <Picture 1> or <Video 1>, or click AI Enhance / Format H3 to build a structured MiniMax H3 prompt.'
-              : 'Describe the shot and sound, or click AI Enhance to expand a rough idea with your local Qwen3-VL model.'
+              ? 'Describe the scene using <Picture 1> or <Video 1>, or click Enhance (27B) / Format H3 to build a structured MiniMax H3 prompt.'
+              : 'Describe the shot and sound, or click Enhance (27B) to expand a rough idea with your local Qwen 3.8-27B-Ref2VA model.'
           }
           className="max-h-36 border-0 bg-transparent focus:ring-0"
         />
@@ -229,13 +229,17 @@ function Composer() {
             size="sm"
             variant="soft"
             busy={enhancing}
-            title="Use local Qwen3-VL (MiniMaxH3AutoPrompt) to inspect your frame/reference and write a full H3 prompt"
+            title={
+              (s.enhancerBackend ?? 'ref2va') === 'ref2va'
+                ? 'Rewrite into a structured MiniMax H3 prompt with local Qwen 3.8-27B-Ref2VA (LM Studio)'
+                : 'Use local Qwen3-VL (MiniMaxH3AutoPrompt) to inspect your frame/reference and write a full H3 prompt'
+            }
             onClick={() => {
               setEnhancing(true);
               void enhanceWithVlm().finally(() => setEnhancing(false));
             }}
           >
-            <Wand2 className="size-3.5" /> AI Enhance
+            <Wand2 className="size-3.5" /> {(s.enhancerBackend ?? 'ref2va') === 'ref2va' ? 'Enhance (27B)' : 'AI Enhance'}
           </Button>
           <div className="ml-auto flex items-center gap-2">
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">

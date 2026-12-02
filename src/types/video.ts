@@ -9,6 +9,7 @@ export type Speed = 'taomate3' | 'lightx2v4' | 'lightx2v8' | 'hyperflow8' | 'non
 export type RefImageSize = 'max' | 'match';
 export type SpeechMode = 'only if in direction' | 'no speech' | 'invent a line';
 export type MusicMode = 'auto' | 'N/A';
+export type EnhancerBackend = 'ref2va' | 'vlm';
 
 export interface LoraPick {
   name: string;

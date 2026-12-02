@@ -20,6 +20,14 @@ from aiohttp import web
 from server import PromptServer
 import folder_paths
 
+try:
+    from . import ref2va_enhancer
+except ImportError:
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("ref2va_enhancer", os.path.join(os.path.dirname(os.path.realpath(__file__)), "ref2va_enhancer.py"))
+    ref2va_enhancer = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(ref2va_enhancer)
+
 VERSION = "1.0.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 DIST = os.path.join(HERE, "dist")
@@ -223,6 +231,51 @@ async def movie_concat(request):
         data["clips"].insert(0, new_clip)
         _write_library(data)
     return web.json_response(new_clip)
+
+
+def _input_dir():
+    fn = getattr(folder_paths, "get_input_directory", None)
+    return fn() if callable(fn) else os.path.join(os.path.dirname(folder_paths.get_output_directory()), "input")
+
+
+@routes.get("/video/api/ref2va/status")
+async def ref2va_status(request):
+    endpoint = request.query.get("endpoint") or ref2va_enhancer.DEFAULT_ENDPOINT
+    model = request.query.get("model") or ref2va_enhancer.DEFAULT_MODEL
+    info = await asyncio.to_thread(ref2va_enhancer.get_status, endpoint, model)
+    return web.json_response(info, headers={"Cache-Control": "no-store"})
+
+
+@routes.post("/video/api/enhance-ref2va")
+async def enhance_ref2va_route(request):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="body must be a JSON object")
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise web.HTTPBadRequest(text="prompt is required")
+    try:
+        result = await asyncio.to_thread(
+            ref2va_enhancer.enhance_prompt,
+            prompt=prompt,
+            seconds=float(body.get("seconds") or 5),
+            input_dir=_input_dir(),
+            speech=str(body.get("speech") or "only if in direction"),
+            music=str(body.get("music") or "auto"),
+            first_frame=body.get("firstFrame") or None,
+            last_frame=body.get("lastFrame") or None,
+            ref_images=body.get("refImages") if isinstance(body.get("refImages"), list) else None,
+            ref_videos=body.get("refVideos") if isinstance(body.get("refVideos"), list) else None,
+            endpoint=str(body.get("endpoint") or ref2va_enhancer.DEFAULT_ENDPOINT),
+            model=str(body.get("model") or ref2va_enhancer.DEFAULT_MODEL),
+            thinking=bool(body.get("thinking", False)),
+            auto_unload=bool(body.get("autoUnload", True)),
+        )
+        return web.json_response(result)
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=502)
 
 
 if os.path.isdir(DIST):

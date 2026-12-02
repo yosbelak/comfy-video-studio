@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { MusicMode, SpeechMode, VideoParams } from '@/types/video';
+import type { EnhancerBackend, MusicMode, SpeechMode, VideoParams } from '@/types/video';
 import type { ObjectInfo } from '@/types/comfy';
 import { comboOptions } from '@/services/comfyClient';
 import { DEFAULT_VLM, DEFAULTS } from '@/lib/graph';
@@ -40,12 +40,23 @@ interface CreateState extends VideoParams {
   count: number;
   /** set by Extend: the clip whose last frame is the first frame */
   parentId?: string;
+  /** Which backend AI Enhance uses: local Qwen 3.8-27B-Ref2VA (LM Studio) or ComfyUI AutoPrompt VLM */
+  enhancerBackend: EnhancerBackend;
+  /** OpenAI-compatible local server endpoint for Qwen 3.8-27B-Ref2VA */
+  ref2vaEndpoint: string;
+  /** Model identifier loaded by LM Studio / OpenAI-compatible server */
+  ref2vaModel: string;
+  /** Unload 27B model from GPU right after enhancing so 24 GB VRAM is free for H3 video render */
+  ref2vaAutoUnload: boolean;
   /** VLM used by AI Prompt Enhancer (ComfyUI-H3-AutoPrompt) */
   vlmModel: string;
   speechMode: SpeechMode;
   musicMode: MusicMode;
   set: (p: Partial<CreateState>) => void;
 }
+
+export const DEFAULT_REF2VA_ENDPOINT = 'http://127.0.0.1:1234';
+export const DEFAULT_REF2VA_MODEL = 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va';
 
 export const useCreate = create<CreateState>()(
   persist(
@@ -71,12 +82,16 @@ export const useCreate = create<CreateState>()(
       refImageSize: 'max',
       refMods: [],
       refModRetention: 1.0,
+      enhancerBackend: 'ref2va',
+      ref2vaEndpoint: DEFAULT_REF2VA_ENDPOINT,
+      ref2vaModel: DEFAULT_REF2VA_MODEL,
+      ref2vaAutoUnload: true,
       vlmModel: DEFAULT_VLM,
       speechMode: 'only if in direction',
       musicMode: 'auto',
       set,
     }),
-    { name: 'video-studio-create', version: 2 },
+    { name: 'video-studio-create', version: 3 },
   ),
 );
 

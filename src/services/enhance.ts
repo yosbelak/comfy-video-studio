@@ -1,15 +1,77 @@
+import { create } from 'zustand';
 import { buildEnhancePrompt, formatH3Prompt } from '@/lib/graph';
 import { DEFAULT_REF2VA_ENDPOINT, DEFAULT_REF2VA_MODEL, randomSeed, useCreate } from '@/store/create';
 import { notify, runJob, useRuntime } from './jobs';
+
+export interface EnhanceProgressState {
+  active: boolean;
+  stage: string;
+  detail: string;
+  percent: number;
+  startedAt: number;
+  elapsedMs: number;
+  model: string;
+  endpoint: string;
+  error: string;
+}
+
+export const useEnhanceProgress = create<EnhanceProgressState>(() => ({
+  active: false,
+  stage: 'idle',
+  detail: '',
+  percent: 0,
+  startedAt: 0,
+  elapsedMs: 0,
+  model: DEFAULT_REF2VA_MODEL,
+  endpoint: DEFAULT_REF2VA_ENDPOINT,
+  error: '',
+}));
 
 /** Enhance via local Qwen 3.8-27B-Ref2VA (LM Studio / OpenAI-compatible backend route). */
 export async function enhanceWithRef2VA(): Promise<boolean> {
   const s = useCreate.getState();
   if (!s.prompt.trim()) {
-    notify('info', 'Write a short scene idea first, then click AI Enhance.');
+    notify('info', 'Write a short scene idea first, then click Enhance (27B).');
     return false;
   }
   const hasRefs = (s.refImages?.length ?? 0) > 0 || (s.refVideos?.length ?? 0) > 0;
+  const endpoint = s.ref2vaEndpoint || DEFAULT_REF2VA_ENDPOINT;
+  const model = s.ref2vaModel || DEFAULT_REF2VA_MODEL;
+  const startedAt = Date.now();
+  useEnhanceProgress.setState({
+    active: true,
+    stage: 'Connecting',
+    detail: 'Sending request to ComfyUI backend…',
+    percent: 5,
+    startedAt,
+    elapsedMs: 0,
+    model,
+    endpoint,
+    error: '',
+  });
+
+  const poll = setInterval(async () => {
+    try {
+      const pr = await fetch('/video/api/ref2va/progress', { cache: 'no-store' });
+      if (pr.ok) {
+        const p = (await pr.json()) as Partial<EnhanceProgressState>;
+        useEnhanceProgress.setState((cur) => ({
+          ...cur,
+          stage: p.stage || cur.stage,
+          detail: p.detail ?? cur.detail,
+          percent: typeof p.percent === 'number' ? p.percent : cur.percent,
+          elapsedMs: Date.now() - startedAt,
+          model: p.model || cur.model,
+          endpoint: p.endpoint || cur.endpoint,
+        }));
+      } else {
+        useEnhanceProgress.setState({ elapsedMs: Date.now() - startedAt });
+      }
+    } catch {
+      useEnhanceProgress.setState({ elapsedMs: Date.now() - startedAt });
+    }
+  }, 500);
+
   try {
     const res = await fetch('/video/api/enhance-ref2va', {
       method: 'POST',
@@ -23,13 +85,13 @@ export async function enhanceWithRef2VA(): Promise<boolean> {
         lastFrame: hasRefs ? undefined : s.lastFrame,
         refImages: hasRefs ? s.refImages : undefined,
         refVideos: hasRefs ? s.refVideos : undefined,
-        endpoint: s.ref2vaEndpoint || DEFAULT_REF2VA_ENDPOINT,
-        model: s.ref2vaModel || DEFAULT_REF2VA_MODEL,
+        endpoint,
+        model,
         autoUnload: s.ref2vaAutoUnload ?? true,
       }),
     });
     const text = await res.text();
-    let data: { prompt?: string; error?: string; ms?: number } = {};
+    let data: { prompt?: string; error?: string; ms?: number; model?: string } = {};
     try {
       data = JSON.parse(text);
     } catch {
@@ -41,11 +103,32 @@ export async function enhanceWithRef2VA(): Promise<boolean> {
     if (!res.ok) throw new Error(data.error || text || `HTTP ${res.status}`);
     if (!data.prompt?.trim()) throw new Error('Qwen 3.8-27B-Ref2VA returned an empty prompt');
     useCreate.getState().set({ prompt: data.prompt.trim() });
-    notify('ok', `Enhanced with Qwen 3.8-27B-Ref2VA (${Math.round((data.ms ?? 0) / 1000)} s).`);
+    const ms = data.ms ?? Date.now() - startedAt;
+    useEnhanceProgress.setState({
+      active: false,
+      stage: 'Done',
+      detail: `Enhanced in ${Math.round(ms / 1000)} s`,
+      percent: 100,
+      elapsedMs: ms,
+      model: data.model || model,
+      error: '',
+    });
+    notify('ok', `Enhanced with Qwen 3.8-27B-Ref2VA (${Math.round(ms / 1000)} s).`);
     return true;
   } catch (e) {
-    notify('error', `Ref2VA enhance failed: ${(e as Error).message}`);
+    const msg = (e as Error).message;
+    useEnhanceProgress.setState({
+      active: false,
+      stage: 'Failed',
+      detail: msg,
+      percent: 0,
+      elapsedMs: Date.now() - startedAt,
+      error: msg,
+    });
+    notify('error', `Ref2VA enhance failed: ${msg}`);
     return false;
+  } finally {
+    clearInterval(poll);
   }
 }
 

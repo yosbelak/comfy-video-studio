@@ -70,9 +70,11 @@ async def main():
         assert r["filesMovedToTrash"] == 0 and os.path.exists(outside)
         assert (await c.delete("/video/api/clip/zzz")).status == 404
 
-        # Ref2VA status & validation routes
+        # Ref2VA status, progress & validation routes
         st = await (await c.get("/video/api/ref2va/status")).json()
         assert st["guidesReady"] is True and "endpoint" in st
+        pr = await (await c.get("/video/api/ref2va/progress")).json()
+        assert pr["active"] is False and "stage" in pr and "percent" in pr
         assert (await c.post("/video/api/enhance-ref2va", json={"prompt": ""})).status == 400
         # Pure message builder works for base T2VA and Ref2VA modes
         msgs = mod.ref2va_enhancer.build_ref2va_messages(

@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Clapperboard, Download, FastForward, FileCode2, Heart, ListPlus, Radio, RotateCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useCreate, useUi } from '@/store/create';
 import { useMovie } from '@/store/movie';
 import { useRuntime, cancelJob, notify } from '@/services/jobs';
 import { useLibrary, fileUrl } from '@/services/library';
 import { generate } from '@/services/generate';
-import { enhanceWithVlm, quickFormatPrompt } from '@/services/enhance';
+import { enhanceWithVlm, quickFormatPrompt, useEnhanceProgress } from '@/services/enhance';
 import { download, extend, pick, remove, removeMany, reuse, toggleFavorite } from '@/services/actions';
 import { framesFor, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
@@ -147,16 +147,79 @@ const SPEECH_CYCLE: { value: SpeechMode; label: string }[] = [
   { value: 'invent a line', label: 'Speech: Invent' },
 ];
 
+function fmtElapsed(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}m ${s}s`;
+}
+
 function Composer() {
   const s = useCreate();
   const mode = modeOf(s);
   const [enhancing, setEnhancing] = useState(false);
+  const enhanceProg = useEnhanceProgress();
+  const jobs = useRuntime((r) => r.jobs);
+  const queueRemaining = useRuntime((r) => r.queueRemaining);
+  const allJobs = useMemo(() => activeJobs(jobs), [jobs]);
+  const runningVideo = allJobs.find((j) => j.kind === 'video' && j.status === 'running');
+  const runningVlm = allJobs.find((j) => j.kind === 'enhance' && (j.status === 'running' || j.status === 'queued'));
+  const queuedVideoCount = allJobs.filter((j) => j.kind === 'video' && j.status === 'queued').length;
+  const totalQueued = Math.max(queuedVideoCount, Math.max(0, queueRemaining - (runningVideo ? 1 : 0)));
+  const hasLiveWork = enhancing || enhanceProg.active || Boolean(runningVideo) || Boolean(runningVlm);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!hasLiveWork) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [hasLiveWork]);
+
   const refImages = s.refImages ?? [];
   const refVideos = s.refVideos ?? [];
   const tags = [
     ...refImages.map((_, i) => `<Picture ${i + 1}>`),
     ...refVideos.map((_, i) => `<Video ${i + 1}>`),
   ];
+
+  const isRef2va = (s.enhancerBackend ?? 'ref2va') === 'ref2va';
+  const enhanceInputsSummary =
+    refImages.length || refVideos.length
+      ? [refImages.length ? `${refImages.length} ref img` : '', refVideos.length ? `${refVideos.length} ref vid` : ''].filter(Boolean).join(' · ')
+      : s.firstFrame && s.lastFrame
+        ? 'First + Last frame'
+        : s.firstFrame
+          ? 'First frame'
+          : s.lastFrame
+            ? 'Last frame'
+            : 'Text only';
+
+  const enhancePct = isRef2va
+    ? enhanceProg.percent
+    : runningVlm && runningVlm.max > 0
+      ? Math.round((runningVlm.value / runningVlm.max) * 100)
+      : enhancing
+        ? 30
+        : 0;
+  const enhanceElapsedMs = isRef2va
+    ? enhanceProg.active && enhanceProg.startedAt
+      ? now - enhanceProg.startedAt
+      : enhanceProg.elapsedMs
+    : runningVlm?.startedAt
+      ? now - runningVlm.startedAt
+      : 0;
+
+  const videoPct = runningVideo && runningVideo.max > 0 ? Math.round((runningVideo.value / runningVideo.max) * 100) : null;
+  const videoElapsedMs = runningVideo?.startedAt ? now - runningVideo.startedAt : 0;
+  const speedInfo = speedFor(s);
+  const extras = [
+    s.sparse ? 'Sparse' : '',
+    s.interpolate ? 'RIFE 48fps' : '',
+    s.loras.length ? `${s.loras.length} LoRA` : '',
+    s.refMods?.length ? `${s.refMods.length} RefMod` : '',
+  ].filter(Boolean);
 
   const insertTag = (tag: string) => {
     const cur = s.prompt;
@@ -225,22 +288,76 @@ function Composer() {
           >
             <FileCode2 className="size-3.5" /> Format H3
           </Button>
-          <Button
-            size="sm"
-            variant="soft"
-            busy={enhancing}
-            title={
-              (s.enhancerBackend ?? 'ref2va') === 'ref2va'
-                ? 'Rewrite into a structured MiniMax H3 prompt with local Qwen 3.8-27B-Ref2VA (LM Studio)'
-                : 'Use local Qwen3-VL (MiniMaxH3AutoPrompt) to inspect your frame/reference and write a full H3 prompt'
-            }
-            onClick={() => {
-              setEnhancing(true);
-              void enhanceWithVlm().finally(() => setEnhancing(false));
-            }}
-          >
-            <Wand2 className="size-3.5" /> {(s.enhancerBackend ?? 'ref2va') === 'ref2va' ? 'Enhance (27B)' : 'AI Enhance'}
-          </Button>
+          <div className="group relative">
+            <Button
+              size="sm"
+              variant="soft"
+              busy={enhancing}
+              onClick={() => {
+                setEnhancing(true);
+                void enhanceWithVlm().finally(() => setEnhancing(false));
+              }}
+            >
+              <Wand2 className="size-3.5" /> {isRef2va ? 'Enhance (27B)' : 'AI Enhance'}
+            </Button>
+            <div className="pointer-events-none invisible absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-text">{isRef2va ? 'Qwen 3.8-27B-Ref2VA' : 'ComfyUI VLM'}</span>
+                <span
+                  className={cn(
+                    'rounded-md px-1.5 py-0.5 font-mono text-[10px]',
+                    enhancing || enhanceProg.active
+                      ? 'bg-accent-soft text-accent'
+                      : enhanceProg.error
+                        ? 'bg-danger/15 text-danger'
+                        : 'bg-raised text-mute',
+                  )}
+                >
+                  {enhancing || enhanceProg.active
+                    ? `${enhancePct}% · ${fmtElapsed(enhanceElapsedMs)}`
+                    : enhanceProg.stage === 'Done'
+                      ? `Done (${fmtElapsed(enhanceProg.elapsedMs)})`
+                      : enhanceProg.error
+                        ? 'Failed'
+                        : 'Ready'}
+                </span>
+              </div>
+              {(enhancing || enhanceProg.active) && (
+                <div className="mt-2 space-y-1.5">
+                  <Progress value={isRef2va ? enhancePct : (runningVlm?.value ?? 0)} max={isRef2va ? 100 : (runningVlm?.max ?? 0)} />
+                  <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="font-medium text-text">{isRef2va ? enhanceProg.stage : runningVlm?.nodeLabel || 'Running VLM'}</span>
+                    <span className="font-mono text-mute">{fmtElapsed(enhanceElapsedMs)}</span>
+                  </div>
+                  {isRef2va && enhanceProg.detail && <p className="text-[10.5px] leading-snug text-mute">{enhanceProg.detail}</p>}
+                </div>
+              )}
+              {!enhancing && !enhanceProg.active && enhanceProg.error && (
+                <p className="mt-1.5 line-clamp-2 text-[10.5px] leading-snug text-danger">{enhanceProg.error}</p>
+              )}
+              <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 border-t border-line/70 pt-2 font-mono text-[10px]">
+                <span className="text-mute">Inputs</span>
+                <span className="truncate text-right text-text">{enhanceInputsSummary}</span>
+                <span className="text-mute">Audio</span>
+                <span className="truncate text-right text-text">
+                  {s.speechMode} · music {s.musicMode}
+                </span>
+                {isRef2va ? (
+                  <>
+                    <span className="text-mute">Server</span>
+                    <span className="truncate text-right text-text">{enhanceProg.endpoint || s.ref2vaEndpoint}</span>
+                    <span className="text-mute">VRAM</span>
+                    <span className="truncate text-right text-text">{(s.ref2vaAutoUnload ?? true) ? 'Auto-unload after run' : 'Keep loaded'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-mute">Model</span>
+                    <span className="truncate text-right text-text">{s.vlmModel}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
           <div className="ml-auto flex items-center gap-2">
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">
               {[1, 2, 4].map((n) => (
@@ -249,10 +366,69 @@ function Composer() {
                 </button>
               ))}
             </div>
-            <Button variant="primary" onClick={() => generate()} disabled={!s.prompt.trim()}>
-              <Sparkles className="size-4" /> Queue{s.count > 1 ? ` ${s.count}` : ''}
-              <Kbd keys={keys('queue')} className="ml-1 opacity-70 pointer-coarse:hidden [&_kbd]:border-black/20 [&_kbd]:bg-black/10 [&_kbd]:text-[#2a1a00]" />
-            </Button>
+            <div className="group relative">
+              <Button variant="primary" onClick={() => generate()} disabled={!s.prompt.trim()}>
+                <Sparkles className="size-4" /> Queue{s.count > 1 ? ` ${s.count}` : ''}
+                {runningVideo && (
+                  <span className="ml-0.5 rounded bg-black/20 px-1 py-0.5 font-mono text-[10px] leading-none">
+                    {videoPct !== null ? `${videoPct}%` : 'REC'}
+                  </span>
+                )}
+                <Kbd keys={keys('queue')} className="ml-1 opacity-70 pointer-coarse:hidden [&_kbd]:border-black/20 [&_kbd]:bg-black/10 [&_kbd]:text-[#2a1a00]" />
+              </Button>
+              <div className="pointer-events-none invisible absolute right-0 bottom-full z-40 mb-2 w-76 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+                {runningVideo || totalQueued > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-text">
+                        <span className="size-2 animate-pulse rounded-full bg-danger" />
+                        {runningVideo ? 'Rendering' : 'Queued'}
+                      </span>
+                      <span className="font-mono text-[10px] text-mute">
+                        {runningVideo ? fmtElapsed(videoElapsedMs) : ''}
+                        {totalQueued > 0 ? `${runningVideo ? ' · ' : ''}${totalQueued} queued` : ''}
+                      </span>
+                    </div>
+                    {runningVideo && (
+                      <>
+                        <Progress value={runningVideo.value} max={runningVideo.max} />
+                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="truncate text-text">{runningVideo.nodeLabel || runningVideo.label}</span>
+                          <span className="shrink-0 font-mono text-mute">
+                            {runningVideo.max > 0 ? `${runningVideo.value}/${runningVideo.max} (${videoPct}%)` : 'working…'}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-text">Ready to queue</span>
+                    <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                      ×{s.count} {s.count === 1 ? 'take' : 'takes'}
+                    </span>
+                  </div>
+                )}
+                <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 border-t border-line/70 pt-2 font-mono text-[10px]">
+                  <span className="text-mute">Next</span>
+                  <span className="truncate text-right text-text">
+                    {MODE_LABEL[mode]} · {s.width}×{s.height} · {s.seconds}s ({framesFor(s.seconds)}f)
+                  </span>
+                  <span className="text-mute">Speed</span>
+                  <span className="truncate text-right text-text">
+                    {speedInfo.label} ({s.speed === 'none' ? `${s.steps ?? 30} steps` : `${speedInfo.steps} steps`})
+                  </span>
+                  <span className="text-mute">Seed</span>
+                  <span className="truncate text-right text-text">{s.randomizeSeed ? 'Random per take' : `#${s.seed}`}</span>
+                  {extras.length > 0 && (
+                    <>
+                      <span className="text-mute">Extras</span>
+                      <span className="truncate text-right text-text">{extras.join(' · ')}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

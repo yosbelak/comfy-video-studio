@@ -246,6 +246,11 @@ async def ref2va_status(request):
     return web.json_response(info, headers={"Cache-Control": "no-store"})
 
 
+@routes.get("/video/api/ref2va/progress")
+async def ref2va_progress(request):
+    return web.json_response(ref2va_enhancer.get_progress(), headers={"Cache-Control": "no-store"})
+
+
 @routes.post("/video/api/enhance-ref2va")
 async def enhance_ref2va_route(request):
     body = await request.json()

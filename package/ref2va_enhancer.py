@@ -33,6 +33,41 @@ LMS_CANDIDATES = [
     str(Path.home() / ".lmstudio" / "bin" / "lms"),
 ]
 
+_PROGRESS = {
+    "active": False,
+    "stage": "idle",
+    "detail": "",
+    "percent": 0,
+    "startedAt": 0,
+    "elapsedMs": 0,
+    "model": DEFAULT_MODEL,
+    "endpoint": DEFAULT_ENDPOINT,
+    "error": "",
+}
+
+
+def _set_progress(stage: str, detail: str, percent: int, *, active: bool = True, endpoint: str | None = None, model: str | None = None, error: str = ""):
+    now_ms = int(time.time() * 1000)
+    if active and not _PROGRESS["active"]:
+        _PROGRESS["startedAt"] = now_ms
+    _PROGRESS["active"] = active
+    _PROGRESS["stage"] = stage
+    _PROGRESS["detail"] = detail
+    _PROGRESS["percent"] = max(0, min(100, int(percent)))
+    _PROGRESS["elapsedMs"] = (now_ms - _PROGRESS["startedAt"]) if _PROGRESS["startedAt"] else 0
+    if endpoint is not None:
+        _PROGRESS["endpoint"] = endpoint
+    if model is not None:
+        _PROGRESS["model"] = model
+    _PROGRESS["error"] = error
+
+
+def get_progress() -> dict:
+    snap = dict(_PROGRESS)
+    if snap["active"] and snap["startedAt"]:
+        snap["elapsedMs"] = int(time.time() * 1000) - snap["startedAt"]
+    return snap
+
 
 def _find_lms():
     for c in LMS_CANDIDATES:
@@ -340,98 +375,112 @@ def enhance_prompt(
     started = time.perf_counter()
     endpoint = (endpoint or DEFAULT_ENDPOINT).strip().rstrip("/")
     model = (model or DEFAULT_MODEL).strip()
+    _PROGRESS["startedAt"] = int(time.time() * 1000)
+    _set_progress("Preparing media", "Encoding references and MiniMax H3 guide…", 8, active=True, endpoint=endpoint, model=model)
 
-    messages = build_ref2va_messages(
-        prompt,
-        seconds,
-        input_dir=input_dir,
-        speech=speech,
-        music=music,
-        first_frame=first_frame,
-        last_frame=last_frame,
-        ref_images=ref_images,
-        ref_videos=ref_videos,
-    )
+    try:
+        messages = build_ref2va_messages(
+            prompt,
+            seconds,
+            input_dir=input_dir,
+            speech=speech,
+            music=music,
+            first_frame=first_frame,
+            last_frame=last_frame,
+            ref_images=ref_images,
+            ref_videos=ref_videos,
+        )
 
-    lms = _find_lms()
-    loaded_by_us = False
-    loaded = _list_loaded_models(endpoint)
+        lms = _find_lms()
+        loaded_by_us = False
+        _set_progress("Checking LM Studio", f"Probing {endpoint}…", 18, active=True, endpoint=endpoint, model=model)
+        loaded = _list_loaded_models(endpoint)
 
-    # Auto-detect active LM Studio port (e.g. 1235) if configured loopback port isn't listening
-    if loaded is None and lms and _is_loopback(endpoint):
-        detected = _detect_lms_endpoint(lms)
-        if detected:
-            endpoint = detected
-            loaded = _list_loaded_models(endpoint)
-
-    # Free ComfyUI GPU memory before loading a 27B model on 24 GB VRAM
-    if _is_loopback(endpoint):
-        _free_comfy_vram()
-
-    if loaded is None and lms and _is_loopback(endpoint):
-        subprocess.run([lms, "server", "start"], capture_output=True, text=True, timeout=30)
-        for _ in range(10):
-            time.sleep(0.5)
+        # Auto-detect active LM Studio port (e.g. 1235) if configured loopback port isn't listening
+        if loaded is None and lms and _is_loopback(endpoint):
             detected = _detect_lms_endpoint(lms)
             if detected:
                 endpoint = detected
-            loaded = _list_loaded_models(endpoint)
-            if loaded is not None:
-                break
+                loaded = _list_loaded_models(endpoint)
 
-    if loaded is None:
-        raise RuntimeError(
-            f"Cannot reach local LLM server at {endpoint}. Start LM Studio server or check the Ref2VA Endpoint setting."
-        )
+        # Free ComfyUI GPU memory before loading a 27B model on 24 GB VRAM
+        if _is_loopback(endpoint):
+            _set_progress("Freeing GPU VRAM", "Unloading ComfyUI models for 24 GB headroom…", 26, active=True, endpoint=endpoint, model=model)
+            _free_comfy_vram()
 
-    matched_model = next((m for m in loaded if model.lower() in m.lower()), None)
-    if not matched_model and lms and _is_loopback(endpoint):
-        res = subprocess.run(
-            [lms, "load", model, "--gpu", "max", "--context-length", "16384", "--yes"],
-            capture_output=True, text=True, timeout=180,
-        )
-        if res.returncode != 0:
-            raise RuntimeError(f"lms load failed: {(res.stderr or res.stdout).strip()[-300:]}")
-        loaded_by_us = True
-        loaded = _list_loaded_models(endpoint) or []
-        matched_model = next((m for m in loaded if model.lower() in m.lower()), model)
+        if loaded is None and lms and _is_loopback(endpoint):
+            _set_progress("Starting LM Studio", "Launching local LM Studio server…", 34, active=True, endpoint=endpoint, model=model)
+            subprocess.run([lms, "server", "start"], capture_output=True, text=True, timeout=30)
+            for _ in range(10):
+                time.sleep(0.5)
+                detected = _detect_lms_endpoint(lms)
+                if detected:
+                    endpoint = detected
+                loaded = _list_loaded_models(endpoint)
+                if loaded is not None:
+                    break
 
-    target_model = matched_model or model
-    payload = {
-        "model": target_model,
-        "messages": messages,
-        "temperature": 0.7,
-        "top_p": 0.8,
-        "top_k": 20,
-        "max_tokens": 8192 if thinking else 4096,
-        "chat_template_kwargs": {"enable_thinking": bool(thinking)},
-    }
+        if loaded is None:
+            raise RuntimeError(
+                f"Cannot reach local LLM server at {endpoint}. Start LM Studio server or check the Ref2VA Endpoint setting."
+            )
 
-    try:
-        data = _http_json(endpoint + "/v1/chat/completions", payload=payload, timeout=300)
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")[:400]
-        raise RuntimeError(f"LLM server HTTP {e.code}: {body}") from e
+        matched_model = next((m for m in loaded if model.lower() in m.lower()), None)
+        if not matched_model and lms and _is_loopback(endpoint):
+            _set_progress("Loading 27B model", f"Loading {model} onto GPU…", 45, active=True, endpoint=endpoint, model=model)
+            res = subprocess.run(
+                [lms, "load", model, "--gpu", "max", "--context-length", "16384", "--yes"],
+                capture_output=True, text=True, timeout=180,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"lms load failed: {(res.stderr or res.stdout).strip()[-300:]}")
+            loaded_by_us = True
+            loaded = _list_loaded_models(endpoint) or []
+            matched_model = next((m for m in loaded if model.lower() in m.lower()), model)
+
+        target_model = matched_model or model
+        payload = {
+            "model": target_model,
+            "messages": messages,
+            "temperature": 0.7,
+            "top_p": 0.8,
+            "top_k": 20,
+            "max_tokens": 8192 if thinking else 4096,
+            "chat_template_kwargs": {"enable_thinking": bool(thinking)},
+        }
+
+        _set_progress("Generating H3 prompt", f"Running {target_model} inference…", 65, active=True, endpoint=endpoint, model=target_model)
+        try:
+            data = _http_json(endpoint + "/v1/chat/completions", payload=payload, timeout=300)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")[:400]
+            raise RuntimeError(f"LLM server HTTP {e.code}: {body}") from e
+        except Exception as e:
+            raise RuntimeError(f"LLM request failed: {e}") from e
+        finally:
+            if auto_unload and lms and _is_loopback(endpoint) and (loaded_by_us or auto_unload):
+                _set_progress("Unloading 27B model", "Freeing GPU VRAM for MiniMax H3 render…", 92, active=True, endpoint=endpoint, model=target_model)
+                try:
+                    subprocess.run([lms, "unload", target_model], capture_output=True, text=True, timeout=30)
+                except Exception:
+                    pass
+
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        raw_content = (msg.get("content") or "").strip()
+        cleaned, inline_reasoning = _strip_thinking(raw_content)
+        reasoning = (msg.get("reasoning") or msg.get("reasoning_content") or inline_reasoning or "").strip()
+        if not cleaned:
+            raise RuntimeError("Qwen 3.8-27B-Ref2VA returned an empty prompt")
+
+        ms = int((time.perf_counter() - started) * 1000)
+        _set_progress("Done", f"Enhanced in {round(ms / 1000)} s", 100, active=False, endpoint=endpoint, model=target_model)
+        return {
+            "prompt": cleaned,
+            "reasoning": reasoning,
+            "model": target_model,
+            "ms": ms,
+        }
     except Exception as e:
-        raise RuntimeError(f"LLM request failed: {e}") from e
-    finally:
-        if auto_unload and lms and _is_loopback(endpoint) and (loaded_by_us or auto_unload):
-            try:
-                subprocess.run([lms, "unload", target_model], capture_output=True, text=True, timeout=30)
-            except Exception:
-                pass
-
-    choice = (data.get("choices") or [{}])[0]
-    msg = choice.get("message") or {}
-    raw_content = (msg.get("content") or "").strip()
-    cleaned, inline_reasoning = _strip_thinking(raw_content)
-    reasoning = (msg.get("reasoning") or msg.get("reasoning_content") or inline_reasoning or "").strip()
-    if not cleaned:
-        raise RuntimeError("Qwen 3.8-27B-Ref2VA returned an empty prompt")
-
-    return {
-        "prompt": cleaned,
-        "reasoning": reasoning,
-        "model": target_model,
-        "ms": int((time.perf_counter() - started) * 1000),
-    }
+        _set_progress("Failed", str(e)[:180], 0, active=False, endpoint=endpoint, model=model, error=str(e)[:180])
+        raise

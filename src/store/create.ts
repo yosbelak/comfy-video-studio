@@ -77,7 +77,7 @@ export const useCreate = create<CreateState>()(
       interpolate: false,
       faceRefine: false,
       faceRefineStrength: 0.3,
-      faceRefineDetector: 'face_yolov8m.pt',
+      faceRefineDetector: 'yolo26m-face.pt',
       firstFrame: undefined,
       lastFrame: undefined,
       refImages: [],

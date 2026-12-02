@@ -697,13 +697,13 @@ function Models() {
             <div>
               <Label hint="ultralytics/bbox">Face detector</Label>
               {opts.detector.length > 0 ? (
-                sel('Face detector', s.faceRefineDetector || 'face_yolov8m.pt', opts.detector, (v) => s.set({ faceRefineDetector: v }))
+                sel('Face detector', s.faceRefineDetector || 'yolo26m-face.pt', opts.detector, (v) => s.set({ faceRefineDetector: v }))
               ) : (
                 <input
                   aria-label="Face detector"
                   type="text"
                   className={cn(fieldCls, 'h-8 font-mono text-xs')}
-                  value={s.faceRefineDetector || 'face_yolov8m.pt'}
+                  value={s.faceRefineDetector || 'yolo26m-face.pt'}
                   onChange={(e) => s.set({ faceRefineDetector: e.target.value })}
                 />
               )}

@@ -219,7 +219,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
 
   let frames: [string, number] = ['decode', 0];
   if (p.faceRefine) {
-    const detector = p.faceRefineDetector || 'face_yolov8m.pt';
+    const detector = p.faceRefineDetector || 'yolo26m-face.pt';
     const denoise = Math.max(0.05, Math.min(0.85, p.faceRefineStrength ?? 0.3));
     const trackInputs: Record<string, InputValue> = {
       images: frames,

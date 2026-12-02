@@ -109,18 +109,34 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     model = [id, 0];
   });
   if (p.sparse) {
-    g.sparse = n('BlockSparseAttention', 'Sparse attention (sol-attn 1.6)', {
-      model,
-      selection: 'sol-attn',
-      'selection.tau': 1.6,
-      start_percent: 0.2,
-      end_percent: 1,
-      dense_blocks: '',
-      min_tokens: 12288,
-      extra_tokens: 256,
-      sink_conditioning: 'exact_kv_and_rows',
-      verbose: false,
-    });
+    g.sparse = speed.pih3Adapter
+      ? n('SolAttnPatch', 'Sparse attention (BF16 Sol-Attn)', {
+          model,
+          tau: 1.0,
+          start_percent: 0.0,
+          end_percent: 1.0,
+          min_tokens: 0,
+          int8_qk: false,
+          sink_conditioning: 'exact_kv_and_rows',
+          morton: false,
+          morton_curve: '2d_frame',
+          int8_pv: false,
+          verbose: false,
+          use_tma: false,
+          dense_blocks: '0-1',
+        })
+      : n('BlockSparseAttention', 'Sparse attention (sol-attn 1.6)', {
+          model,
+          selection: 'sol-attn',
+          'selection.tau': 1.6,
+          start_percent: 0.2,
+          end_percent: 1,
+          dense_blocks: '',
+          min_tokens: 12288,
+          extra_tokens: 256,
+          sink_conditioning: 'exact_kv_and_rows',
+          verbose: false,
+        });
     model = ['sparse', 0];
   }
   g.shift = n('MiniMaxH3SigmaShift', 'Sigma shift', { model, shift_video: speed.shift, shift_audio: 3 });

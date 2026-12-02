@@ -101,12 +101,15 @@ describe('buildVideoPrompt', () => {
     expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
   });
 
-  it('pi-H3 2-step model preset wires LakonLab adapter, pi-Flow Scheduler (2 steps), and DWD Decode', () => {
-    const g = buildVideoPrompt({ ...base, model: PI_H3_2STEP_MODEL });
+  it('pi-H3 2-step model preset wires LakonLab adapter, BF16 SolAttnPatch, pi-Flow Scheduler (2 steps), and DWD Decode', () => {
+    const g = buildVideoPrompt({ ...base, model: PI_H3_2STEP_MODEL, sparse: true });
     linksOk(g);
     expect(g.unet.inputs.unet_name).toBe(PI_H3_BASE_UNET);
     expect(g.pih3_adapter.class_type).toBe('Load LakonLab Adapter');
     expect(g.pih3_adapter.inputs.adapter_name).toBe(PI_H3_2STEP_ADAPTER);
+    expect(g.sparse.class_type).toBe('SolAttnPatch');
+    expect(g.sparse.inputs.int8_qk).toBe(false);
+    expect(g.sparse.inputs.dense_blocks).toBe('0-1');
     expect(g.sigmas.class_type).toBe('pi-Flow Scheduler');
     expect(g.sigmas.inputs.steps).toBe(2);
     expect(g.sigmas.inputs.max_raw_t).toBe(0.93);

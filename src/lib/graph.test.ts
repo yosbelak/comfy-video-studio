@@ -101,6 +101,22 @@ describe('buildVideoPrompt', () => {
     expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
   });
 
+  it('H3 SLA Attention: wires H3SLAAttention instead of BlockSparseAttention, with Light reference_protection when RefMods active', () => {
+    const g = buildVideoPrompt({ ...base, sparse: true, slaAttention: true, refMods: [{ name: 'my_ref', strength: 1.0, copies: 1 }] });
+    linksOk(g);
+    expect(g.sla.class_type).toBe('H3SLAAttention');
+    expect(g.sla.inputs.sparsity_ratio).toBe(0.8);
+    expect(g.sla.inputs.block_size).toBe('32');
+    expect(g.sla.inputs.reference_protection).toBe('Light');
+    expect(g.sparse).toBeUndefined();
+    expect(g.shift.inputs.model).toEqual(['sla', 0]);
+    expect(g.refmods_apply.inputs.conditioning).toEqual(['cond', 0]);
+    expect(g.refmods_apply.inputs.retention).toBe(1.0);
+    expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
+    const noRef = buildVideoPrompt({ ...base, slaAttention: true });
+    expect(noRef.sla.inputs.reference_protection).toBe('Off');
+  });
+
   it('pi-H3 2-step model preset wires LakonLab adapter, BF16 SolAttnPatch, pi-Flow Scheduler (2 steps), and DWD Decode', () => {
     const g = buildVideoPrompt({ ...base, model: PI_H3_2STEP_MODEL, sparse: true });
     linksOk(g);

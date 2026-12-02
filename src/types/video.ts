@@ -39,6 +39,8 @@ export interface VideoParams {
   loras: LoraPick[];
   /** sol-attn tau 1.6 from step 2 on */
   sparse: boolean;
+  /** H3 SLA Attention (ComfyUI-H3-SLA-Attention) block-sparse kernel */
+  slaAttention?: boolean;
   /** RIFE x2 to 48 fps */
   interpolate: boolean;
   /** Optional H3 FaceRefine Plus pass (Track -> H3 img2img -> Stitch Plus -> Flow Lock -> Tone Match) */

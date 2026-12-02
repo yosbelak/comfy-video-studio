@@ -55,27 +55,33 @@ const early = (g.__videoEarly ??= new Map());
 const patch = (id: string, p: Partial<Job>) =>
   useRuntime.setState((s) => (s.jobs[id] ? { jobs: { ...s.jobs, [id]: { ...s.jobs[id], ...p } } } : s));
 
-const ensureExternalJob = (id: string, p: Partial<Job> = {}) =>
+const ensureExternalJob = (id: string, p: Partial<Job> = {}) => {
+  if (!id) return;
   useRuntime.setState((s) => {
     const existing = s.jobs[id];
-    if (existing) return { jobs: { ...s.jobs, [id]: { ...existing, ...p } } };
-    return {
-      jobs: {
-        ...s.jobs,
-        [id]: {
-          promptId: id,
-          kind: 'video',
-          label: 'Active ComfyUI render',
-          status: 'running',
-          queuedAt: Date.now(),
-          startedAt: Date.now(),
-          value: 0,
-          max: 0,
-          ...p,
-        },
-      },
-    };
+    const ext = id !== '__external__' ? s.jobs['__external__'] : undefined;
+    const nextJobs = { ...s.jobs };
+    if (ext) delete nextJobs['__external__'];
+    const mergedPreview = p.preview ?? existing?.preview ?? ext?.preview;
+    if (existing) {
+      nextJobs[id] = { ...existing, ...p, ...(mergedPreview ? { preview: mergedPreview } : {}) };
+    } else {
+      nextJobs[id] = {
+        promptId: id,
+        kind: 'video',
+        label: 'Active ComfyUI render',
+        status: 'running',
+        queuedAt: Date.now(),
+        startedAt: Date.now(),
+        value: 0,
+        max: 0,
+        ...(mergedPreview ? { preview: mergedPreview } : {}),
+        ...p,
+      };
+    }
+    return { jobs: nextJobs };
   });
+};
 
 const removeJob = (id: string) =>
   useRuntime.setState((s) => {
@@ -89,22 +95,28 @@ const removeJob = (id: string) =>
 type JobEvent = 'execution_start' | 'executing' | 'progress' | 'executed' | 'execution_success' | 'execution_error' | 'execution_interrupted';
 function track<T extends JobEvent>(type: T, fn: (d: Extract<WsMessage, { type: T }>['data']) => void) {
   return comfy.on(type, (d) => {
-    const run = () => fn(d as never);
-    if (pending.has(d.prompt_id)) return run();
+    const pid =
+      d.prompt_id ||
+      Object.values(useRuntime.getState().jobs).find((j) => j.status === 'running' && j.promptId !== '__external__')?.promptId ||
+      Object.values(useRuntime.getState().jobs).find((j) => j.status === 'running')?.promptId;
+    if (!pid) return;
+    const normalized = d.prompt_id ? d : ({ ...d, prompt_id: pid } as Extract<WsMessage, { type: T }>['data']);
+    const run = () => fn(normalized as never);
+    if (pending.has(pid)) return run();
     // Also mirror external running jobs (e.g. queued from another tab, ComfyUI UI, or script)
     if (type === 'execution_start') {
-      ensureExternalJob(d.prompt_id, { status: 'running', startedAt: Date.now() });
+      ensureExternalJob(pid, { status: 'running', startedAt: Date.now() });
     } else if (type === 'executing') {
-      const node = (d as Extract<WsMessage, { type: 'executing' }>['data']).node;
-      if (node !== null) ensureExternalJob(d.prompt_id, { status: 'running', node, nodeLabel: `Node #${node}`, value: 0, max: 0 });
+      const node = (normalized as Extract<WsMessage, { type: 'executing' }>['data']).node;
+      if (node !== null) ensureExternalJob(pid, { status: 'running', node, nodeLabel: `Node #${node}`, value: 0, max: 0 });
     } else if (type === 'progress') {
-      const pr = d as Extract<WsMessage, { type: 'progress' }>['data'];
-      ensureExternalJob(d.prompt_id, { status: 'running', value: pr.value, max: pr.max });
+      const pr = normalized as Extract<WsMessage, { type: 'progress' }>['data'];
+      ensureExternalJob(pid, { status: 'running', value: pr.value, max: pr.max });
     } else if (type === 'execution_success' || type === 'execution_error' || type === 'execution_interrupted') {
-      removeJob(d.prompt_id);
+      removeJob(pid);
       removeJob('__external__');
     }
-    early.set(d.prompt_id, [...(early.get(d.prompt_id) ?? []), run]);
+    early.set(pid, [...(early.get(pid) ?? []), run]);
     if (early.size > 32) early.delete(early.keys().next().value!);
   });
 }
@@ -123,12 +135,45 @@ function settle(id: string, status: Job['status'], error?: string) {
 async function syncRunningQueue() {
   try {
     const q = await comfy.getQueue();
+    const activeIds = new Set<string>();
+    for (const item of [...(q.queue_running ?? []), ...(q.queue_pending ?? [])]) {
+      if (item?.[1]) activeIds.add(item[1]);
+    }
+    // Prune stale external jobs no longer in ComfyUI's queue
+    useRuntime.setState((s) => {
+      let changed = false;
+      const nextJobs = { ...s.jobs };
+      for (const [id, job] of Object.entries(s.jobs)) {
+        if (!pending.has(id) && !activeIds.has(id)) {
+          if (job.preview) URL.revokeObjectURL(job.preview);
+          delete nextJobs[id];
+          changed = true;
+        }
+      }
+      return changed ? { jobs: nextJobs } : s;
+    });
     const running = q.queue_running?.[0];
     if (!running) return;
     const pid = running[1];
     if (!pid || pending.has(pid) || useRuntime.getState().jobs[pid]) return;
     const meta = (running[3] as { extra_pnginfo?: { video_studio?: { label?: string } } } | undefined)?.extra_pnginfo?.video_studio;
-    ensureExternalJob(pid, { status: 'running', label: meta?.label || 'Active ComfyUI render' });
+    const graph = running[2] as Record<string, { class_type?: string; inputs?: Record<string, unknown> }> | undefined;
+    const refModNames: string[] = [];
+    if (graph) {
+      for (const node of Object.values(graph)) {
+        if (node?.class_type === 'MiniMaxH3RefModsLoader' && node.inputs) {
+          for (let i = 1; i <= 8; i++) {
+            const m = node.inputs[`mod_${i}`];
+            const st = node.inputs[`strength_${i}`];
+            if (typeof m === 'string' && m && m !== '(none)' && (typeof st !== 'number' || st > 0)) {
+              refModNames.push(m.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, '') ?? m);
+            }
+          }
+        }
+      }
+    }
+    const label = refModNames.length > 0 ? refModNames.join(' + ') : meta?.label || 'Active ComfyUI render';
+    ensureExternalJob(pid, { status: 'running', label });
   } catch {
     // ignore transient queue errors
   }
@@ -208,7 +253,27 @@ export async function runJob(prompt: ApiPrompt, kind: JobKind, label: string): P
   }
   const id = res.prompt_id;
   const done = new Promise<JobOutputs>((resolve, reject) => pending.set(id, { prompt, outputs: { files: {}, texts: {}, ms: 0 }, resolve, reject }));
-  useRuntime.setState((s) => ({ jobs: { ...s.jobs, [id]: { promptId: id, kind, label, status: 'queued', queuedAt: Date.now(), value: 0, max: 0 } } }));
+  useRuntime.setState((s) => {
+    const existing = s.jobs[id];
+    const ext = s.jobs['__external__'];
+    const nextJobs = { ...s.jobs };
+    if (ext) delete nextJobs['__external__'];
+    const mergedPreview = existing?.preview ?? ext?.preview;
+    nextJobs[id] = {
+      promptId: id,
+      kind,
+      label,
+      status: existing?.status ?? 'queued',
+      queuedAt: existing?.queuedAt ?? Date.now(),
+      startedAt: existing?.startedAt,
+      node: existing?.node,
+      nodeLabel: existing?.nodeLabel,
+      value: existing?.value ?? 0,
+      max: existing?.max ?? 0,
+      ...(mergedPreview ? { preview: mergedPreview } : {}),
+    };
+    return { jobs: nextJobs };
+  });
   const missed = early.get(id);
   early.delete(id);
   missed?.forEach((replay: () => void) => replay());

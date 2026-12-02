@@ -108,7 +108,30 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     g[id] = n('LoraLoaderModelOnly', `LoRA ${i + 1}`, { model, lora_name: l.name, strength_model: l.strength });
     model = [id, 0];
   });
-  if (p.sparse) {
+  const refImages = (p.refImages ?? []).filter(Boolean).slice(0, 9);
+  const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
+  const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
+  const hasRefs = refImages.length > 0 || refVideos.length > 0 || refMods.length > 0;
+
+  if (p.slaAttention && !speed.pih3Adapter) {
+    g.sla = n('H3SLAAttention', 'H3 SLA Attention', {
+      model,
+      sparsity_ratio: 0.8,
+      block_size: '32',
+      min_seq_len: 12228,
+      dense_last_steps: 0,
+      protect_audio: false,
+      enabled: true,
+      dense_steps: '1',
+      dense_backend: 'comfy_kitchen',
+      disable_fp16_accum: true,
+      stabilize_motion: false,
+      reference_protection: hasRefs ? 'Light' : 'Off',
+      tail_correction: false,
+      use_int8_qk: true,
+    });
+    model = ['sla', 0];
+  } else if (p.sparse) {
     g.sparse = speed.pih3Adapter
       ? n('SolAttnPatch', 'Sparse attention (BF16 Sol-Attn)', {
           model,
@@ -149,8 +172,6 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.vae = n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
   g.audio_vae = n('VAELoader', 'H3 audio VAE', { vae_name: p.audioVae });
 
-  const refImages = (p.refImages ?? []).filter(Boolean).slice(0, 9);
-  const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
   if (refImages.length > 0 || refVideos.length > 0) {
     const cond: Record<string, InputValue> = {
       clip: ['free_before', 0],
@@ -189,8 +210,8 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     g.cond = n('MiniMaxH3ImageToVideo', 'H3 conditioning', cond);
   }
 
+  // Apply H3 RefMod to positive conditioning only (BasicGuider uses cfg 1, no negative pass)
   let conditioning: [string, number] = ['cond', 0];
-  const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
   if (refMods.length > 0) {
     const loaderInputs: Record<string, InputValue> = { show_info: false };
     for (let i = 1; i <= 8; i++) {

@@ -7,7 +7,7 @@ import { useLibrary, fileUrl } from '@/services/library';
 import { generate } from '@/services/generate';
 import { enhanceWithVlm, useEnhanceProgress } from '@/services/enhance';
 import { download, extend, pick, remove, removeMany, reuse, toggleFavorite } from '@/services/actions';
-import { framesFor, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
+import { framesFor, isPiH3Model, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
 import type { Clip, Job } from '@/types/video';
 import { cn } from '@/lib/cn';
@@ -209,7 +209,7 @@ function Composer() {
   const videoElapsedMs = runningVideo?.startedAt ? now - runningVideo.startedAt : 0;
   const speedInfo = speedFor(s);
   const extras = [
-    s.sparse ? 'Sparse' : '',
+    s.slaAttention && !isPiH3Model(s.model) ? 'SLA' : s.sparse ? 'Sparse' : '',
     s.faceRefine ? `FaceRefine (${(s.faceRefineStrength ?? 0.3).toFixed(2)})` : '',
     s.interpolate ? 'RIFE 48fps' : '',
     s.loras.length ? `${s.loras.length} LoRA` : '',

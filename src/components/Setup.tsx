@@ -532,6 +532,7 @@ function RefModsSection() {
               <div className="mt-1 flex flex-wrap gap-2 text-[10.5px]">
                 {([
                   [1.0, 'Full (1.0)'],
+                  [0.85, 'Balanced (0.85)'],
                   [0.7, 'Partial (0.7)'],
                   [0.4, 'Attribute (0.4)'],
                   [0.15, 'Weak (0.15)'],
@@ -681,7 +682,8 @@ function Models() {
         </div>
       </div>
       <div className="flex flex-col gap-2.5">
-        <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (faster at 768p)" />
+        <Toggle checked={Boolean(s.slaAttention)} onChange={(v) => s.set({ slaAttention: v })} label="H3 SLA Attention (faster sparse kernel)" />
+        <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (sol-attn fallback)" />
         <Toggle checked={s.interpolate} onChange={(v) => s.set({ interpolate: v })} label="RIFE ×2 → 48 fps" />
         <Toggle checked={Boolean(s.faceRefine)} onChange={(v) => s.set({ faceRefine: v })} label="FaceRefine Plus (Stitch + Flow Lock + Tone)" />
         {s.faceRefine && (

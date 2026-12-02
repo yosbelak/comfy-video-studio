@@ -74,6 +74,7 @@ export const useCreate = create<CreateState>()(
       ...DEFAULTS,
       loras: [],
       sparse: true,
+      slaAttention: true,
       interpolate: false,
       faceRefine: false,
       faceRefineStrength: 0.3,
@@ -96,11 +97,14 @@ export const useCreate = create<CreateState>()(
     }),
     {
       name: 'video-studio-create',
-      version: 4,
-      migrate: (persisted: unknown) => {
+      version: 5,
+      migrate: (persisted: unknown, version: number) => {
         const st = (persisted ?? {}) as Record<string, unknown>;
         if (st.ref2vaModel === 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va') {
           st.ref2vaModel = DEFAULT_REF2VA_MODEL;
+        }
+        if (version < 5) {
+          st.slaAttention = true;
         }
         return st as unknown as CreateState;
       },

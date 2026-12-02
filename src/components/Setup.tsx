@@ -4,7 +4,7 @@ import { useCreate, ASPECTS, NATIVE_MP, aspectOf, dimsFor, randomSeed } from '@/
 import { useRuntime } from '@/services/jobs';
 import { comboOptions, comfy } from '@/services/comfyClient';
 import { uploadFrame } from '@/services/library';
-import { BASE_STEPS, framesFor, isPiH3Model, isTurboModel, modeOf, PI_H3_2STEP_MODEL, SPEEDS } from '@/lib/graph';
+import { BASE_STEPS, DEFAULTS, framesFor, isPiH3Model, isTurboModel, modeOf, PI_H3_2STEP_MODEL, SPEEDS } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
 import type { RefImageSize, Speed } from '@/types/video';
 import { cn } from '@/lib/cn';
@@ -301,6 +301,7 @@ function ReferencesPanel() {
       onPaste={(e) => void addImages(e.clipboardData.files)}
       className="space-y-3"
     >
+      {isPiH3Model(s.model) && <PiH3RefWarning />}
       <div>
         <Label
           hint={`${refImages.length}/9`}
@@ -408,6 +409,24 @@ function ReferencesPanel() {
   );
 }
 
+function PiH3RefWarning() {
+  const s = useCreate();
+  return (
+    <div className="flex items-start justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] leading-snug text-warn">
+      <span>
+        <strong>pi-H3 2-step</strong> is FL2VA-only (no Ref2VA identity transfer). Switch to a hybrid/Ref2VA model for likeness.
+      </span>
+      <button
+        type="button"
+        onClick={() => s.set({ model: DEFAULTS.model })}
+        className="shrink-0 rounded-md border border-warn/50 bg-warn/15 px-2 py-1 font-mono text-[10px] font-medium text-warn hover:bg-warn/25"
+      >
+        Use 10Eros
+      </button>
+    </div>
+  );
+}
+
 function RefModsSection() {
   const s = useCreate();
   const info = useRuntime((r) => r.objectInfo);
@@ -436,6 +455,7 @@ function RefModsSection() {
         <div className="text-[11px] text-mute">ComfyUI-MiniMaxH3Mod nodes not detected on server.</div>
       ) : (
         <>
+          {isPiH3Model(s.model) && <PiH3RefWarning />}
           <div className="flex items-center justify-between">
             <span className="text-[11px] text-mute">No-training reference adapters (models/refmods/)</span>
             {mods.length < 8 && (

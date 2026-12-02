@@ -56,7 +56,7 @@ interface CreateState extends VideoParams {
 }
 
 export const DEFAULT_REF2VA_ENDPOINT = 'http://127.0.0.1:1234';
-export const DEFAULT_REF2VA_MODEL = 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va';
+export const DEFAULT_REF2VA_MODEL = 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va-heretic';
 
 export const useCreate = create<CreateState>()(
   persist(
@@ -94,7 +94,17 @@ export const useCreate = create<CreateState>()(
       musicMode: 'auto',
       set,
     }),
-    { name: 'video-studio-create', version: 3 },
+    {
+      name: 'video-studio-create',
+      version: 4,
+      migrate: (persisted: unknown) => {
+        const st = (persisted ?? {}) as Record<string, unknown>;
+        if (st.ref2vaModel === 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va') {
+          st.ref2vaModel = DEFAULT_REF2VA_MODEL;
+        }
+        return st as unknown as CreateState;
+      },
+    },
   ),
 );
 

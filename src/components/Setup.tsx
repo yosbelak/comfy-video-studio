@@ -621,7 +621,7 @@ function Models() {
               className={cn(fieldCls, 'h-8 font-mono text-xs')}
               value={s.ref2vaModel}
               onChange={(e) => s.set({ ref2vaModel: e.target.value })}
-              placeholder="minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va"
+              placeholder="minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va-heretic"
             />
           </div>
           <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-soft">

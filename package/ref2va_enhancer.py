@@ -26,7 +26,7 @@ except ImportError:  # pragma: no cover - ComfyUI always has Pillow
 HERE = Path(__file__).resolve().parent
 GUIDES_DIR = HERE / "guides"
 DEFAULT_ENDPOINT = "http://127.0.0.1:1234"
-DEFAULT_MODEL = "minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va"
+DEFAULT_MODEL = "minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va-heretic"
 LMS_CANDIDATES = [
     shutil.which("lms"),
     str(Path.home() / ".lmstudio" / "bin" / "lms.exe"),

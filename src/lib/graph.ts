@@ -29,8 +29,33 @@ export const MODE_LABEL: Record<Mode, string> = {
   r2v: 'Reference → video',
 };
 
+export interface SpeedSpec {
+  label: string;
+  lora?: string;
+  pih3Adapter?: string;
+  sigmas?: string;
+  steps?: number;
+  shift: number;
+  maxRawT?: number;
+  finalStepSizeScale?: number;
+  dwd?: boolean;
+}
+
+export const PI_H3_2STEP_MODEL = 'pi-H3 2-step (DWD)';
+export const PI_H3_BASE_UNET = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
+export const PI_H3_2STEP_ADAPTER = 'pi_h3_2step_dwd_adapter_int8_convrot.safetensors';
+
 // shift: 768p lightx2v LoRAs were trained at video shift 6, everything else uses the base 12 (audio is 3 for all)
-export const SPEEDS: Record<Speed, { label: string; lora?: string; sigmas?: string; steps?: number; shift: number }> = {
+export const SPEEDS: Record<Speed, SpeedSpec> = {
+  pih3_2step: {
+    label: 'pi-H3 2-step (DWD)',
+    pih3Adapter: PI_H3_2STEP_ADAPTER,
+    steps: 2,
+    shift: 12,
+    maxRawT: 0.93,
+    finalStepSizeScale: 0.6,
+    dwd: true,
+  },
   taomate3: { label: 'TaoMate 3-step', lora: 'H3\\TaoMate-H3-3step-ComfyUI.safetensors', sigmas: '1.0, 0.961165, 0.853333, 0.0', shift: 12 },
   lightx2v4: { label: 'lightx2v 4-step v1.3', lora: 'H3\\minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors', steps: 4, shift: 6 },
   lightx2v8: { label: 'lightx2v 8-step v1.2', lora: 'H3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors', steps: 8, shift: 6 },
@@ -43,10 +68,12 @@ export const BASE_STEPS = 30;
 
 // "turbo" checkpoints (10Eros 8stepTURBO, Dasiwa Turbo) have the speed distill baked in: no speed LoRA, 8 steps, shift 12/3 (10Eros README)
 export const isTurboModel = (model: string) => /turbo/i.test(model.split(/[\/]/).pop() ?? '');
-const TURBO = { label: 'Turbo model, 8-step', steps: 8, shift: 12 } as const;
+export const isPiH3Model = (model: string) => model === PI_H3_2STEP_MODEL || /pi[-_]?h3/i.test(model);
+const TURBO: SpeedSpec = { label: 'Turbo model, 8-step', steps: 8, shift: 12 };
 
-/** The speed settings that actually apply: the model's own turbo wins over the picked speed LoRA. */
-export function speedFor(p: Pick<VideoParams, 'model' | 'speed'>) {
+/** The speed settings that actually apply: pi-H3 and turbo models win over the picked speed LoRA. */
+export function speedFor(p: Pick<VideoParams, 'model' | 'speed'>): SpeedSpec {
+  if (isPiH3Model(p.model)) return SPEEDS.pih3_2step;
   return isTurboModel(p.model) ? TURBO : SPEEDS[p.speed];
 }
 
@@ -64,10 +91,14 @@ const n = (class_type: string, title: string, inputs: Record<string, InputValue>
 
 export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): ApiPrompt {
   const g: ApiPrompt = {};
-  const speed: { label: string; lora?: string; sigmas?: string; steps?: number; shift: number } = speedFor(p);
-  g.unet = n('UNETLoader', 'H3 model', { unet_name: p.model, weight_dtype: 'default' });
+  const speed = speedFor(p);
+  const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
+  g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
   let model: [string, number] = ['unet', 0];
-  if (speed.lora) {
+  if (speed.pih3Adapter) {
+    g.pih3_adapter = n('Load LakonLab Adapter', speed.label, { model, adapter_name: speed.pih3Adapter, adapter_strength: 1 });
+    model = ['pih3_adapter', 0];
+  } else if (speed.lora) {
     g.speed_lora = n('LoraLoaderModelOnly', speed.label, { model, lora_name: speed.lora, strength_model: 1 });
     model = ['speed_lora', 0];
   }
@@ -168,12 +199,22 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: ['shift', 0], conditioning });
   g.sampler = n('KSamplerSelect', 'Sampler', { sampler_name: 'euler' });
   const steps = speed.steps ?? p.steps ?? BASE_STEPS;
-  g.sigmas = speed.sigmas
-    ? n('ManualSigmas', '3-step sigmas', { sigmas: speed.sigmas })
-    : n('BasicScheduler', `${steps} steps`, { model: ['shift', 0], scheduler: 'simple', steps, denoise: 1 });
+  g.sigmas = speed.pih3Adapter
+    ? n('pi-Flow Scheduler', `${steps}-step pi-Flow`, {
+        model: ['shift', 0],
+        steps,
+        min_raw_t: 0,
+        max_raw_t: speed.maxRawT ?? 0.93,
+        final_step_size_scale: speed.finalStepSizeScale ?? 0.6,
+      })
+    : speed.sigmas
+      ? n('ManualSigmas', '3-step sigmas', { sigmas: speed.sigmas })
+      : n('BasicScheduler', `${steps} steps`, { model: ['shift', 0], scheduler: 'simple', steps, denoise: 1 });
   g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: ['cond', 1] });
   g.free_after = n('PixaromaFreeVram', 'Free VRAM (before decode)', { value: ['sample', 0], FreeVramState: FREE });
-  g.decode = n('VAEDecode', 'Decode video', { samples: ['free_after', 0], vae: ['vae', 0] });
+  g.decode = speed.dwd
+    ? n('DWD Decode', 'Decode video (DWD)', { samples: ['free_after', 0] })
+    : n('VAEDecode', 'Decode video', { samples: ['free_after', 0], vae: ['vae', 0] });
   g.decode_audio = n('VAEDecodeAudio', 'Decode audio', { samples: ['free_after', 0], vae: ['audio_vae', 0] });
 
   let frames: [string, number] = ['decode', 0];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildConcatPrompt, buildEnhancePrompt, buildVideoPrompt, DEFAULT_VLM, DEFAULTS, formatH3Prompt, framesFor, modeOf, SPEEDS } from './graph';
+import { buildConcatPrompt, buildEnhancePrompt, buildVideoPrompt, DEFAULT_VLM, DEFAULTS, formatH3Prompt, framesFor, modeOf, PI_H3_2STEP_ADAPTER, PI_H3_2STEP_MODEL, PI_H3_BASE_UNET, SPEEDS } from './graph';
 import type { VideoParams } from '@/types/video';
 
 const base: VideoParams = { prompt: 'a fox', width: 1344, height: 768, seconds: 5, seed: 1, speed: 'taomate3', ...DEFAULTS, model: 'h3\some_base_int8.safetensors', loras: [], sparse: false, interpolate: false };
@@ -99,6 +99,18 @@ describe('buildVideoPrompt', () => {
     expect(g.refmods_apply.class_type).toBe('MiniMaxH3RefModApply');
     expect(g.refmods_apply.inputs.retention).toBe(0.7);
     expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
+  });
+
+  it('pi-H3 2-step model preset wires LakonLab adapter, pi-Flow Scheduler (2 steps), and DWD Decode', () => {
+    const g = buildVideoPrompt({ ...base, model: PI_H3_2STEP_MODEL });
+    linksOk(g);
+    expect(g.unet.inputs.unet_name).toBe(PI_H3_BASE_UNET);
+    expect(g.pih3_adapter.class_type).toBe('Load LakonLab Adapter');
+    expect(g.pih3_adapter.inputs.adapter_name).toBe(PI_H3_2STEP_ADAPTER);
+    expect(g.sigmas.class_type).toBe('pi-Flow Scheduler');
+    expect(g.sigmas.inputs.steps).toBe(2);
+    expect(g.sigmas.inputs.max_raw_t).toBe(0.93);
+    expect(g.decode.class_type).toBe('DWD Decode');
   });
 });
 

@@ -4,7 +4,7 @@ import { useCreate, ASPECTS, NATIVE_MP, aspectOf, dimsFor, randomSeed } from '@/
 import { useRuntime } from '@/services/jobs';
 import { comboOptions, comfy } from '@/services/comfyClient';
 import { uploadFrame } from '@/services/library';
-import { BASE_STEPS, framesFor, isTurboModel, modeOf, SPEEDS } from '@/lib/graph';
+import { BASE_STEPS, framesFor, isPiH3Model, isTurboModel, modeOf, PI_H3_2STEP_MODEL, SPEEDS } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
 import type { RefImageSize, Speed } from '@/types/video';
 import { cn } from '@/lib/cn';
@@ -161,19 +161,21 @@ function SpeedPicker() {
   const info = useRuntime((r) => r.objectInfo);
   const loras = useMemo(() => new Set(comboOptions(info, 'LoraLoaderModelOnly', 'lora_name')), [info]);
   const cur = SPEEDS[s.speed];
+  if (isPiH3Model(s.model)) return <div className="text-[11px] text-mute">pi-H3 2-step (DWD): 2 steps, shift 12, skips video VAE decode via ComfyUI-piFlow.</div>;
   if (isTurboModel(s.model)) return <div className="text-[11px] text-mute">This model has turbo built in: no speed LoRA, 8 steps, shift 12.</div>;
   return (
     <>
       <div role="radiogroup" aria-label="Speed LoRA" className="grid grid-cols-2 gap-1.5">
         {(Object.entries(SPEEDS) as [Speed, (typeof SPEEDS)[Speed]][]).map(([k, v]) => {
-          const missing = !!v.lora && !!info && !loras.has(v.lora);
+          const adapterFile = v.pih3Adapter ?? v.lora;
+          const missing = !!adapterFile && !!info && !loras.has(adapterFile);
           return (
             <button
               key={k}
               role="radio"
               aria-checked={s.speed === k}
               onClick={() => s.set({ speed: k })}
-              title={v.lora ? `${v.lora} · shift ${v.shift}${missing ? ' · file not found' : ''}` : 'Base model only, more steps'}
+              title={adapterFile ? `${adapterFile} · shift ${v.shift}${missing ? ' · file not found' : ''}` : 'Base model only, more steps'}
               className={cn('flex h-11 flex-col items-start justify-center rounded-lg border px-2.5 text-left', k === 'none' && 'col-span-2', s.speed === k ? 'border-accent/70 bg-accent-soft text-accent' : 'border-line text-soft hover:border-line-strong')}
             >
               <span className="text-[12px] font-medium">{v.label.replace(/ v[\d.]+$/, '')}</span>
@@ -182,7 +184,7 @@ function SpeedPicker() {
           );
         })}
       </div>
-      {!cur.lora && (
+      {!cur.lora && !cur.pih3Adapter && (
         <div className="mt-3">
           <Slider label="Steps" value={s.steps ?? BASE_STEPS} min={8} max={60} onChange={(v) => s.set({ steps: v })} hint="Sampling steps without a speed LoRA; time grows about linearly" />
         </div>
@@ -537,7 +539,7 @@ function Models() {
   const info = useRuntime((r) => r.objectInfo);
   const opts = useMemo(
     () => ({
-      unet: comboOptions(info, 'UNETLoader', 'unet_name').filter((x) => /h3/i.test(x) && !/image/i.test(x)),
+      unet: [PI_H3_2STEP_MODEL, ...comboOptions(info, 'UNETLoader', 'unet_name').filter((x) => /h3/i.test(x) && !/image/i.test(x))],
       clip: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /minimax|h3/i.test(x)),
       vlm: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x)),
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),

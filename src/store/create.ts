@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { EnhancerBackend, MusicMode, SpeechMode, VideoParams } from '@/types/video';
 import type { ObjectInfo } from '@/types/comfy';
 import { comboOptions } from '@/services/comfyClient';
-import { DEFAULT_VLM, DEFAULTS } from '@/lib/graph';
+import { DEFAULT_VLM, DEFAULTS, PI_H3_2STEP_MODEL } from '@/lib/graph';
 
 export type View = 'studio' | 'library' | 'movie';
 
@@ -121,6 +121,7 @@ export function repairModels(info: ObjectInfo | null) {
   const s = useCreate.getState();
   const fix: Partial<VideoParams> = {};
   for (const [key, node, input] of MODEL_INPUTS) {
+    if (key === 'model' && s.model === PI_H3_2STEP_MODEL) continue;
     const opts = comboOptions(info, node, input);
     if (opts.length && !opts.includes(s[key]) && opts.includes(DEFAULTS[key])) fix[key] = DEFAULTS[key];
   }

@@ -5,7 +5,7 @@ export type FileRef = ImageRef;
 
 /** Which frames/references anchor the take. */
 export type Mode = 't2v' | 'i2v' | 'fl2v' | 'l2v' | 'r2v';
-export type Speed = 'taomate3' | 'lightx2v4' | 'lightx2v8' | 'hyperflow8' | 'none';
+export type Speed = 'pih3_2step' | 'taomate3' | 'lightx2v4' | 'lightx2v8' | 'hyperflow8' | 'none';
 export type RefImageSize = 'max' | 'match';
 export type SpeechMode = 'only if in direction' | 'no speech' | 'invent a line';
 export type MusicMode = 'auto' | 'N/A';

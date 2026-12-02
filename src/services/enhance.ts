@@ -79,7 +79,7 @@ export async function enhanceWithRef2VA(): Promise<boolean> {
       body: JSON.stringify({
         prompt: s.prompt,
         seconds: s.seconds,
-        speech: s.speechMode,
+        speech: 'only if in direction',
         music: s.musicMode,
         firstFrame: hasRefs ? undefined : s.firstFrame,
         lastFrame: hasRefs ? undefined : s.lastFrame,
@@ -150,7 +150,7 @@ export async function enhanceWithVlm(): Promise<boolean> {
       direction: s.prompt,
       vlmModel: s.vlmModel,
       seconds: s.seconds,
-      speech: s.speechMode,
+      speech: 'only if in direction',
       music: s.musicMode,
       seed: randomSeed(),
       firstFrame: hasRefs ? undefined : s.firstFrame,

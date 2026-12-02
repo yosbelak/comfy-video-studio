@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Clapperboard, Download, FastForward, FileCode2, Heart, ListPlus, Radio, RotateCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { Clapperboard, Download, FastForward, Heart, ListPlus, Radio, RotateCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useCreate, useUi } from '@/store/create';
 import { useMovie } from '@/store/movie';
 import { useRuntime, cancelJob, notify } from '@/services/jobs';
 import { useLibrary, fileUrl } from '@/services/library';
 import { generate } from '@/services/generate';
-import { enhanceWithVlm, quickFormatPrompt, useEnhanceProgress } from '@/services/enhance';
+import { enhanceWithVlm, useEnhanceProgress } from '@/services/enhance';
 import { download, extend, pick, remove, removeMany, reuse, toggleFavorite } from '@/services/actions';
 import { framesFor, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
-import type { Clip, Job, SpeechMode } from '@/types/video';
+import type { Clip, Job } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, Empty, IconButton, Kbd, Progress, TextArea } from './ui';
 import { Setup } from './Setup';
@@ -141,12 +141,6 @@ function ClipBar({ clip }: { clip: Clip }) {
   );
 }
 
-const SPEECH_CYCLE: { value: SpeechMode; label: string }[] = [
-  { value: 'only if in direction', label: 'Speech: Auto' },
-  { value: 'no speech', label: 'Speech: Silent' },
-  { value: 'invent a line', label: 'Speech: Invent' },
-];
-
 function fmtElapsed(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000));
   if (sec < 60) return `${sec}s`;
@@ -229,14 +223,6 @@ function Composer() {
     document.getElementById('prompt')?.focus();
   };
 
-  const cycleSpeech = () => {
-    const idx = SPEECH_CYCLE.findIndex((x) => x.value === s.speechMode);
-    const next = SPEECH_CYCLE[(idx + 1) % SPEECH_CYCLE.length];
-    s.set({ speechMode: next.value });
-  };
-
-  const speechLabel = SPEECH_CYCLE.find((x) => x.value === s.speechMode)?.label ?? 'Speech: Auto';
-
   return (
     <div className="border-t border-line bg-panel/60 p-3">
       <div className="rounded-xl border border-line-strong bg-bg focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent-soft">
@@ -263,7 +249,7 @@ function Composer() {
           onChange={(e) => s.set({ prompt: e.target.value })}
           placeholder={
             mode === 'r2v'
-              ? 'Describe the scene using <Picture 1> or <Video 1>, or click Enhance (27B) / Format H3 to build a structured MiniMax H3 prompt.'
+              ? 'Describe the scene using <Picture 1> or <Video 1>, or click Enhance (27B) to build a structured MiniMax H3 prompt.'
               : 'Describe the shot and sound, or click Enhance (27B) to expand a rough idea with your local Qwen 3.8-27B-Ref2VA model.'
           }
           className="max-h-36 border-0 bg-transparent focus:ring-0"
@@ -273,22 +259,6 @@ function Composer() {
           <span className="font-mono text-[10.5px] text-mute">
             {s.width}×{s.height} · {s.seconds} s
           </span>
-          <button
-            type="button"
-            onClick={cycleSpeech}
-            title="Controls dialogue/silence for Prompt Enhancer (prevents random talking in silent scenes)"
-            className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[10px] text-soft hover:border-line-strong hover:text-text"
-          >
-            {speechLabel}
-          </button>
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Instantly format into MiniMax H3's structured schema with soundscape & music fields (zero VRAM)"
-            onClick={() => quickFormatPrompt()}
-          >
-            <FileCode2 className="size-3.5" /> Format H3
-          </Button>
           <div className="group relative">
             <Button
               size="sm"
@@ -341,7 +311,7 @@ function Composer() {
                 <span className="truncate text-right text-text">{enhanceInputsSummary}</span>
                 <span className="text-mute">Audio</span>
                 <span className="truncate text-right text-text">
-                  {s.speechMode} · music {s.musicMode}
+                  speech auto · music {s.musicMode}
                 </span>
                 {isRef2va ? (
                   <>

@@ -198,10 +198,10 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     : n('CLIPLoader', 'H3 text encoder', { clip_name: p.textEncoder, type: 'minimax', device: 'default' });
   // free whatever the previous job (often Krea2) left loaded before the 15 GB encoder comes in
   g.free_before = n('PixaromaFreeVram', 'Free VRAM (before)', { value: ['clip', 0], FreeVramState: FREE });
-  g.vae =
-    p.tiledVae !== false
-      ? n('MiniMaxH3VAELoaderTiled', 'H3 video VAE (tiled 512px)', { vae_name: p.videoVae, tiling: true, tile_size: 512 })
-      : n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
+  const useTiledVae = p.tiledVae !== false && !/sol_vae/i.test(p.videoVae);
+  g.vae = useTiledVae
+    ? n('MiniMaxH3VAELoaderTiled', 'H3 video VAE (tiled 512px)', { vae_name: p.videoVae, tiling: true, tile_size: 512 })
+    : n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
   g.audio_vae = n('VAELoader', 'H3 audio VAE', { vae_name: p.audioVae });
 
   if (refImages.length > 0 || refVideos.length > 0) {

@@ -144,6 +144,10 @@ describe('buildVideoPrompt', () => {
     expect(upVsr.vsr_cond.class_type).toBe('RelayVSRConditioning');
     expect(upVsr.vsr_decode.class_type).toBe('VSRDecode');
     expect(upVsr.video.inputs.images).toEqual(['vsr_decode', 0]);
+
+    const solVae = buildVideoPrompt({ ...base, videoVae: 'minimax_h3_sol_vae_int8_convrot.safetensors', tiledVae: true });
+    linksOk(solVae);
+    expect(solVae.vae.class_type).toBe('VAELoader');
   });
 
   it('pi-H3 2-step model preset wires LakonLab adapter, BF16 SolAttnPatch, pi-Flow Scheduler (2 steps), and DWD Decode', () => {

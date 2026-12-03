@@ -101,7 +101,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   const spatialMode = p.spatialTiling ?? 'auto';
   const contextMode = p.contextWindows ?? 'auto';
   const useSpatialTile = spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768);
-  const useContextWin = contextMode === 'on' || (contextMode === 'auto' && (totalFrames > 192 || (refMods.length > 0 && totalFrames > 124)));
+  const useContextWin = contextMode === 'on' || (contextMode === 'auto' && totalFrames > 192);
   const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
   g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
   let model: [string, number] = ['unet', 0];
@@ -121,7 +121,8 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     model = [id, 0];
   });
 
-  if (p.slaAttention && !speed.pih3Adapter) {
+  // H3SLAAttention resets per-run state when sigma repeats across Context Windows, so skip SLA when Context Windows is active
+  if (p.slaAttention && !speed.pih3Adapter && !useContextWin) {
     g.sla = n('H3SLAAttention', 'H3 SLA Attention', {
       model,
       sparsity_ratio: 0.8,
@@ -139,7 +140,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       use_int8_qk: true,
     });
     model = ['sla', 0];
-  } else if (p.sparse) {
+  } else if (p.sparse && !useContextWin) {
     g.sparse = speed.pih3Adapter
       ? n('SolAttnPatch', 'Sparse attention (BF16 Sol-Attn)', {
           model,

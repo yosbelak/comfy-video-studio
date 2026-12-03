@@ -208,11 +208,12 @@ function Composer() {
   const videoPct = runningVideo && runningVideo.max > 0 ? Math.round((runningVideo.value / runningVideo.max) * 100) : null;
   const videoElapsedMs = runningVideo?.startedAt ? now - runningVideo.startedAt : 0;
   const speedInfo = speedFor(s);
+  const ctxWinActive = s.contextWindows === 'on' || ((s.contextWindows ?? 'auto') === 'auto' && framesFor(s.seconds) > 192);
   const extras = [
-    s.slaAttention && !isPiH3Model(s.model) ? 'SLA' : s.sparse ? 'Sparse' : '',
+    s.slaAttention && !isPiH3Model(s.model) && !ctxWinActive ? 'SLA' : s.sparse && !ctxWinActive ? 'Sparse' : '',
     s.tiledVae !== false ? 'TiledVAE' : '',
     s.spatialTiling === 'on' || ((s.spatialTiling ?? 'auto') === 'auto' && s.width * s.height > 1344 * 768) ? 'TileDiff' : '',
-    s.contextWindows === 'on' || ((s.contextWindows ?? 'auto') === 'auto' && (framesFor(s.seconds) > 192 || ((s.refMods?.length ?? 0) > 0 && framesFor(s.seconds) > 124))) ? 'CtxWin' : '',
+    ctxWinActive ? 'CtxWin' : '',
     s.upscale && s.upscale !== 'off' ? (s.upscale === 'relayvsr_x2' ? 'RelayVSR 2×' : s.upscale === 'h3_tiled_2x' ? 'H3Up 2×' : 'H3Up 1.5×') : '',
     s.faceRefine ? `FaceRefine (${(s.faceRefineStrength ?? 0.3).toFixed(2)})` : '',
     s.interpolate ? 'RIFE 48fps' : '',

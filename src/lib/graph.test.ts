@@ -122,8 +122,8 @@ describe('buildVideoPrompt', () => {
     expect(noRef.sla.inputs.reference_protection).toBe('Off');
   });
 
-  it('Auto VRAM-guard tiling: TiledVAE default, Spatial Tiling >768p, Context Windows >8s or >5s+RefMod, and 2nd-pass upscalers', () => {
-    const hiRes = buildVideoPrompt({ ...base, width: 1920, height: 1088, seconds: 10 });
+  it('Auto VRAM-guard tiling: TiledVAE default, Spatial Tiling >768p, Context Windows >8s (skips SLA), and 2nd-pass upscalers', () => {
+    const hiRes = buildVideoPrompt({ ...base, width: 1920, height: 1088, seconds: 10, slaAttention: true });
     linksOk(hiRes);
     expect(hiRes.vae.class_type).toBe('MiniMaxH3VAELoaderTiled');
     expect(hiRes.vae.inputs.tile_size).toBe(512);
@@ -132,6 +132,7 @@ describe('buildVideoPrompt', () => {
     expect(hiRes.tiled_diffusion.inputs.tile_overlap).toBe(256);
     expect(hiRes.context_windows.class_type).toBe('MiniMaxH3ContextWindows');
     expect(hiRes.context_windows.inputs.context_length).toBe(124);
+    expect(hiRes.sla).toBeUndefined();
 
     const upH3 = buildVideoPrompt({ ...base, upscale: 'h3_tiled_1.5x' });
     linksOk(upH3);

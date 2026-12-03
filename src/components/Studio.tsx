@@ -210,6 +210,10 @@ function Composer() {
   const speedInfo = speedFor(s);
   const extras = [
     s.slaAttention && !isPiH3Model(s.model) ? 'SLA' : s.sparse ? 'Sparse' : '',
+    s.tiledVae !== false ? 'TiledVAE' : '',
+    s.spatialTiling === 'on' || ((s.spatialTiling ?? 'auto') === 'auto' && s.width * s.height > 1344 * 768) ? 'TileDiff' : '',
+    s.contextWindows === 'on' || ((s.contextWindows ?? 'auto') === 'auto' && (framesFor(s.seconds) > 192 || ((s.refMods?.length ?? 0) > 0 && framesFor(s.seconds) > 124))) ? 'CtxWin' : '',
+    s.upscale && s.upscale !== 'off' ? (s.upscale === 'relayvsr_x2' ? 'RelayVSR 2×' : s.upscale === 'h3_tiled_2x' ? 'H3Up 2×' : 'H3Up 1.5×') : '',
     s.faceRefine ? `FaceRefine (${(s.faceRefineStrength ?? 0.3).toFixed(2)})` : '',
     s.interpolate ? 'RIFE 48fps' : '',
     s.loras.length ? `${s.loras.length} LoRA` : '',

@@ -690,6 +690,49 @@ function Models() {
       </div>
       <div className="flex flex-col gap-2.5">
         <Toggle checked={Boolean(s.slaAttention)} onChange={(v) => s.set({ slaAttention: v })} label="H3 SLA Attention (faster sparse kernel)" />
+        <Toggle checked={s.tiledVae !== false} onChange={(v) => s.set({ tiledVae: v })} label="Tiled H3 VAE (512px, prevents decode OOM)" />
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <Label hint=">768p auto">Spatial Tiling</Label>
+            <select
+              aria-label="Spatial Tiling"
+              className={cn(fieldCls, 'h-8 py-0 text-xs')}
+              value={s.spatialTiling ?? 'auto'}
+              onChange={(e) => s.set({ spatialTiling: e.target.value as 'auto' | 'on' | 'off' })}
+            >
+              <option value="auto">Auto (&gt;768p)</option>
+              <option value="on">Always On (1024px)</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div>
+            <Label hint=">8s / >5s+Ref">Context Windows</Label>
+            <select
+              aria-label="Context Windows"
+              className={cn(fieldCls, 'h-8 py-0 text-xs')}
+              value={s.contextWindows ?? 'auto'}
+              onChange={(e) => s.set({ contextWindows: e.target.value as 'auto' | 'on' | 'off' })}
+            >
+              <option value="auto">Auto (124f / 39f)</option>
+              <option value="on">Always On</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <Label hint="2nd pass">Upscale</Label>
+          <select
+            aria-label="2nd-pass Upscale"
+            className={cn(fieldCls, 'h-8 py-0 text-xs')}
+            value={s.upscale ?? 'off'}
+            onChange={(e) => s.set({ upscale: e.target.value as 'off' | 'relayvsr_x2' | 'h3_tiled_1.5x' | 'h3_tiled_2x' })}
+          >
+            <option value="off">Off</option>
+            <option value="relayvsr_x2">RelayVSR 2× (Fast 1-step)</option>
+            <option value="h3_tiled_1.5x">H3 Tiled Upscale 1.5× (denoise 0.35)</option>
+            <option value="h3_tiled_2x">H3 Tiled Upscale 2× (denoise 0.35)</option>
+          </select>
+        </div>
         <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (sol-attn fallback)" />
         <Toggle checked={s.interpolate} onChange={(v) => s.set({ interpolate: v })} label="RIFE ×2 → 48 fps" />
         <Toggle checked={Boolean(s.faceRefine)} onChange={(v) => s.set({ faceRefine: v })} label="FaceRefine Plus (Stitch + Flow Lock + Tone)" />

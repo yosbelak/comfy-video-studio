@@ -97,6 +97,11 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
   const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
   const hasRefs = refImages.length > 0 || refVideos.length > 0 || refMods.length > 0;
+  const totalFrames = framesFor(p.seconds);
+  const spatialMode = p.spatialTiling ?? 'auto';
+  const contextMode = p.contextWindows ?? 'auto';
+  const useSpatialTile = spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768);
+  const useContextWin = contextMode === 'on' || (contextMode === 'auto' && (totalFrames > 192 || (refMods.length > 0 && totalFrames > 124)));
   const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
   g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
   let model: [string, number] = ['unet', 0];
@@ -165,6 +170,27 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
         });
     model = ['sparse', 0];
   }
+  if (useContextWin) {
+    g.context_windows = n('MiniMaxH3ContextWindows', 'H3 Context Windows (124f / 39f)', {
+      model,
+      context_length: 124,
+      context_overlap: 39,
+      fuse_method: 'pyramid',
+      freenoise: true,
+      split_conds_to_windows: false,
+    });
+    model = ['context_windows', 0];
+  }
+  if (useSpatialTile) {
+    g.tiled_diffusion = n('MMH3TiledDiffusion', 'H3 Spatial Tiled Diffusion (1024px)', {
+      model,
+      method: 'gaussian',
+      tile_width: 1024,
+      tile_height: 1024,
+      tile_overlap: 256,
+    });
+    model = ['tiled_diffusion', 0];
+  }
   g.shift = n('MiniMaxH3SigmaShift', 'Sigma shift', { model, shift_video: speed.shift, shift_audio: 3 });
 
   g.clip = /\.gguf$/i.test(p.textEncoder)
@@ -172,7 +198,10 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     : n('CLIPLoader', 'H3 text encoder', { clip_name: p.textEncoder, type: 'minimax', device: 'default' });
   // free whatever the previous job (often Krea2) left loaded before the 15 GB encoder comes in
   g.free_before = n('PixaromaFreeVram', 'Free VRAM (before)', { value: ['clip', 0], FreeVramState: FREE });
-  g.vae = n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
+  g.vae =
+    p.tiledVae !== false
+      ? n('MiniMaxH3VAELoaderTiled', 'H3 video VAE (tiled 512px)', { vae_name: p.videoVae, tiling: true, tile_size: 512 })
+      : n('VAELoader', 'H3 video VAE', { vae_name: p.videoVae });
   g.audio_vae = n('VAELoader', 'H3 audio VAE', { vae_name: p.audioVae });
 
   if (refImages.length > 0 || refVideos.length > 0) {
@@ -253,7 +282,49 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       ? n('ManualSigmas', '3-step sigmas', { sigmas: speed.sigmas })
       : n('BasicScheduler', `${steps} steps`, { model: ['shift', 0], scheduler: 'simple', steps, denoise: 1 });
   g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: ['cond', 1] });
-  g.free_after = n('PixaromaFreeVram', 'Free VRAM (before decode)', { value: ['sample', 0], FreeVramState: FREE });
+  let sampledLatent: [string, number] = ['sample', 0];
+  if (p.upscale === 'h3_tiled_1.5x' || p.upscale === 'h3_tiled_2x') {
+    const scaleFactor = p.upscale === 'h3_tiled_2x' ? 2 : 1.5;
+    const snap32 = (v: number) => Math.max(64, Math.round(v / 32) * 32);
+    const upW = snap32(p.width * scaleFactor);
+    const upH = snap32(p.height * scaleFactor);
+    let upModel: [string, number] = ['shift', 0];
+    if (!useSpatialTile) {
+      g.up_tiled = n('MMH3TiledDiffusion', 'H3 Upscale Tiled Diffusion (1024px)', {
+        model: upModel,
+        method: 'gaussian',
+        tile_width: 1024,
+        tile_height: 1024,
+        tile_overlap: 256,
+      });
+      upModel = ['up_tiled', 0];
+    }
+    g.up_params = n('MMH3LatentUpscaleParams', `Latent upscale (${upW}x${upH})`, {
+      method: 'bilinear',
+      width: upW,
+      height: upH,
+    });
+    g.up_noise = n('RandomNoise', 'Upscale seed', { noise_seed: (p.seed + 2) >>> 0 });
+    const upSteps = Math.max(4, speed.steps ?? 8);
+    g.up_sigmas = n('BasicScheduler', `H3 Upscale (${upSteps} steps, 35%)`, {
+      model: upModel,
+      scheduler: 'simple',
+      steps: upSteps,
+      denoise: 0.35,
+    });
+    g.up_sample = n('MMH3UltimateUpscale', `H3 Tiled Upscale (${scaleFactor}x)`, {
+      model: upModel,
+      conditioning,
+      latent: sampledLatent,
+      noise: ['up_noise', 0],
+      sampler: ['sampler', 0],
+      sigmas: ['up_sigmas', 0],
+      cfg: 1.0,
+      latent_upscale_param: ['up_params', 0],
+    });
+    sampledLatent = ['up_sample', 0];
+  }
+  g.free_after = n('PixaromaFreeVram', 'Free VRAM (before decode)', { value: sampledLatent, FreeVramState: FREE });
   g.decode = speed.dwd
     ? n('DWD Decode', 'Decode video (DWD)', { samples: ['free_after', 0] })
     : n('VAEDecode', 'Decode video', { samples: ['free_after', 0], vae: ['vae', 0] });
@@ -358,6 +429,44 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       face_detector: detector,
     });
     frames = ['fr_tonematch', 0];
+  }
+  if (p.upscale === 'relayvsr_x2') {
+    g.vsr_unet = n('UNETLoader', 'RelayVSR x2 model', {
+      unet_name: 'relayvsr_x2_lightx2v_int8_convrot.safetensors',
+      weight_dtype: 'default',
+    });
+    g.vsr_vae = n('VAELoader', 'RelayVSR x2 Flash VAE', {
+      vae_name: 'relayvsr_flash_vae_x2_fp32.safetensors',
+    });
+    g.vsr_cond = n('RelayVSRConditioning', 'RelayVSR conditioning', {
+      model: ['vsr_unet', 0],
+      images: frames,
+    });
+    g.vsr_noise = n('RandomNoise', 'RelayVSR seed', { noise_seed: (p.seed + 3) >>> 0 });
+    g.vsr_guider = n('BasicGuider', 'RelayVSR guider', {
+      model: ['vsr_unet', 0],
+      conditioning: ['vsr_cond', 0],
+    });
+    g.vsr_sigmas = n('BasicScheduler', 'RelayVSR 1-step', {
+      model: ['vsr_unet', 0],
+      scheduler: 'simple',
+      steps: 1,
+      denoise: 1.0,
+    });
+    g.vsr_sample = n('SamplerCustomAdvanced', 'RelayVSR sampling', {
+      noise: ['vsr_noise', 0],
+      guider: ['vsr_guider', 0],
+      sampler: ['sampler', 0],
+      sigmas: ['vsr_sigmas', 0],
+      latent_image: ['vsr_cond', 1],
+    });
+    g.vsr_decode = n('VSRDecode', 'RelayVSR Flash Decode', {
+      vae: ['vsr_vae', 0],
+      samples: ['vsr_sample', 0],
+      images: frames,
+      detail: 1.0,
+    });
+    frames = ['vsr_decode', 0];
   }
   if (p.interpolate) {
     g.rife_model = n('FrameInterpolationModelLoader', 'RIFE', { model_name: 'rife_v4.26.safetensors' });

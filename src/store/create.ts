@@ -75,6 +75,10 @@ export const useCreate = create<CreateState>()(
       loras: [],
       sparse: true,
       slaAttention: true,
+      tiledVae: true,
+      spatialTiling: 'auto',
+      contextWindows: 'auto',
+      upscale: 'off',
       interpolate: false,
       faceRefine: false,
       faceRefineStrength: 0.3,
@@ -97,7 +101,7 @@ export const useCreate = create<CreateState>()(
     }),
     {
       name: 'video-studio-create',
-      version: 6,
+      version: 7,
       migrate: (persisted: unknown, version: number) => {
         const st = (persisted ?? {}) as Record<string, unknown>;
         if (st.ref2vaModel === 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va') {
@@ -108,6 +112,12 @@ export const useCreate = create<CreateState>()(
         }
         if (version < 6 && st.speed === 'taomate3') {
           st.speed = 'lightx2v4';
+        }
+        if (version < 7) {
+          st.tiledVae = true;
+          st.spatialTiling = st.spatialTiling ?? 'auto';
+          st.contextWindows = st.contextWindows ?? 'auto';
+          st.upscale = st.upscale ?? 'off';
         }
         return st as unknown as CreateState;
       },

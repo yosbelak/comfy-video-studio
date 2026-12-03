@@ -10,6 +10,8 @@ export type RefImageSize = 'max' | 'match';
 export type SpeechMode = 'only if in direction' | 'no speech' | 'invent a line';
 export type MusicMode = 'auto' | 'N/A';
 export type EnhancerBackend = 'ref2va' | 'vlm';
+export type TilingMode = 'auto' | 'on' | 'off';
+export type UpscaleMode = 'off' | 'relayvsr_x2' | 'h3_tiled_1.5x' | 'h3_tiled_2x';
 
 export interface LoraPick {
   name: string;
@@ -41,6 +43,14 @@ export interface VideoParams {
   sparse: boolean;
   /** H3 SLA Attention (ComfyUI-H3-SLA-Attention) block-sparse kernel */
   slaAttention?: boolean;
+  /** Use MiniMaxH3VAELoaderTiled (512px tiles) to prevent decode OOM & grid seams above 768px */
+  tiledVae?: boolean;
+  /** MMH3TiledDiffusion spatial MultiDiffusion ('auto' enables above 768p / >1.05 MP) */
+  spatialTiling?: TilingMode;
+  /** MiniMaxH3ContextWindows temporal tiling ('auto' enables above 8s, or >5s with RefMods) */
+  contextWindows?: TilingMode;
+  /** Optional 2nd-pass upscale: RelayVSR x2 (fast 1-step) or H3 Tiled Upscale 1.5x/2x */
+  upscale?: UpscaleMode;
   /** RIFE x2 to 48 fps */
   interpolate: boolean;
   /** Optional H3 FaceRefine Plus pass (Track -> H3 img2img -> Stitch Plus -> Flow Lock -> Tone Match) */

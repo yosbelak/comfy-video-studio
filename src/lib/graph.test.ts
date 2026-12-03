@@ -122,6 +122,30 @@ describe('buildVideoPrompt', () => {
     expect(noRef.sla.inputs.reference_protection).toBe('Off');
   });
 
+  it('Auto VRAM-guard tiling: TiledVAE default, Spatial Tiling >768p, Context Windows >8s or >5s+RefMod, and 2nd-pass upscalers', () => {
+    const hiRes = buildVideoPrompt({ ...base, width: 1920, height: 1088, seconds: 10 });
+    linksOk(hiRes);
+    expect(hiRes.vae.class_type).toBe('MiniMaxH3VAELoaderTiled');
+    expect(hiRes.vae.inputs.tile_size).toBe(512);
+    expect(hiRes.tiled_diffusion.class_type).toBe('MMH3TiledDiffusion');
+    expect(hiRes.tiled_diffusion.inputs.tile_width).toBe(1024);
+    expect(hiRes.tiled_diffusion.inputs.tile_overlap).toBe(256);
+    expect(hiRes.context_windows.class_type).toBe('MiniMaxH3ContextWindows');
+    expect(hiRes.context_windows.inputs.context_length).toBe(124);
+
+    const upH3 = buildVideoPrompt({ ...base, upscale: 'h3_tiled_1.5x' });
+    linksOk(upH3);
+    expect(upH3.up_tiled.class_type).toBe('MMH3TiledDiffusion');
+    expect(upH3.up_params.class_type).toBe('MMH3LatentUpscaleParams');
+    expect(upH3.up_sample.class_type).toBe('MMH3UltimateUpscale');
+
+    const upVsr = buildVideoPrompt({ ...base, upscale: 'relayvsr_x2' });
+    linksOk(upVsr);
+    expect(upVsr.vsr_cond.class_type).toBe('RelayVSRConditioning');
+    expect(upVsr.vsr_decode.class_type).toBe('VSRDecode');
+    expect(upVsr.video.inputs.images).toEqual(['vsr_decode', 0]);
+  });
+
   it('pi-H3 2-step model preset wires LakonLab adapter, BF16 SolAttnPatch, pi-Flow Scheduler (2 steps), and DWD Decode', () => {
     const g = buildVideoPrompt({ ...base, model: PI_H3_2STEP_MODEL, sparse: true });
     linksOk(g);

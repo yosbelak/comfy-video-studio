@@ -583,7 +583,14 @@ function Models() {
     <Section title="Models & LoRAs" defaultOpen={false} right={s.loras.length ? <span className="font-mono text-[10.5px] text-mute">{s.loras.length} LoRA</span> : undefined}>
       <div>
         <Label>H3 model</Label>
-        {sel('H3 model', s.model, opts.unet, (v) => s.set({ model: v }))}
+        {sel('H3 model', s.model, opts.unet, (v) => {
+          const patch: Partial<typeof s> = { model: v };
+          if (!isTurboModel(v) && !isPiH3Model(v)) {
+            const hasRefs = (s.refImages?.length ?? 0) > 0 || (s.refVideos?.length ?? 0) > 0 || (s.refMods?.length ?? 0) > 0;
+            patch.speed = hasRefs ? 'lightx2v4_ref2v' : 'lightx2v4';
+          }
+          s.set(patch);
+        })}
       </div>
       <div>
         <Label>Text encoder</Label>

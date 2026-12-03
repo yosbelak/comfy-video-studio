@@ -58,6 +58,7 @@ export const SPEEDS: Record<Speed, SpeedSpec> = {
   },
   taomate3: { label: 'TaoMate 3-step', lora: 'H3\\TaoMate-H3-3step-ComfyUI.safetensors', sigmas: '1.0, 0.961165, 0.853333, 0.0', shift: 12 },
   lightx2v4: { label: 'lightx2v 4-step v1.3', lora: 'H3\\minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors', steps: 4, shift: 6 },
+  lightx2v4_ref2v: { label: 'lightx2v 4-step Ref2V', lora: 'H3\\minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors', steps: 4, shift: 6 },
   lightx2v8: { label: 'lightx2v 8-step v1.2', lora: 'H3\\minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors', steps: 8, shift: 6 },
   hyperflow8: { label: 'Hyperflow 8-step', lora: 'H3\\minimax_h3_hyperflow_8step_v1.0_comfyui_pruned_bf16.safetensors', steps: 8, shift: 12 },
   // base weights are guidance-distilled: no LoRA still means cfg 1 and no negative, just more steps
@@ -66,8 +67,8 @@ export const SPEEDS: Record<Speed, SpeedSpec> = {
 
 export const BASE_STEPS = 30;
 
-// "turbo" checkpoints (10Eros 8stepTURBO, Dasiwa Turbo) have the speed distill baked in: no speed LoRA, 8 steps, shift 12/3 (10Eros README)
-export const isTurboModel = (model: string) => /turbo/i.test(model.split(/[\/]/).pop() ?? '');
+// "turbo" / FastH3 checkpoints (10Eros 8stepTURBO, Dasiwa Turbo, FastH3 OmniRef/Trim) have 8-step distill baked in: no speed LoRA, 8 steps, shift 12/3
+export const isTurboModel = (model: string) => /turbo|fasth3/i.test(model.split(/[\/]/).pop() ?? '');
 export const isPiH3Model = (model: string) => model === PI_H3_2STEP_MODEL || /pi[-_]?h3/i.test(model);
 const TURBO: SpeedSpec = { label: 'Turbo model, 8-step', steps: 8, shift: 12 };
 
@@ -92,6 +93,10 @@ const n = (class_type: string, title: string, inputs: Record<string, InputValue>
 export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): ApiPrompt {
   const g: ApiPrompt = {};
   const speed = speedFor(p);
+  const refImages = (p.refImages ?? []).filter(Boolean).slice(0, 9);
+  const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
+  const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
+  const hasRefs = refImages.length > 0 || refVideos.length > 0 || refMods.length > 0;
   const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
   g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
   let model: [string, number] = ['unet', 0];
@@ -99,7 +104,9 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     g.pih3_adapter = n('Load LakonLab Adapter', speed.label, { model, adapter_name: speed.pih3Adapter, adapter_strength: 1 });
     model = ['pih3_adapter', 0];
   } else if (speed.lora) {
-    g.speed_lora = n('LoraLoaderModelOnly', speed.label, { model, lora_name: speed.lora, strength_model: 1 });
+    const autoRefLora = p.speed === 'lightx2v4' && hasRefs ? SPEEDS.lightx2v4_ref2v.lora! : speed.lora;
+    const autoLabel = p.speed === 'lightx2v4' && hasRefs ? SPEEDS.lightx2v4_ref2v.label : speed.label;
+    g.speed_lora = n('LoraLoaderModelOnly', autoLabel, { model, lora_name: autoRefLora, strength_model: 1 });
     model = ['speed_lora', 0];
   }
   p.loras.forEach((l, i) => {
@@ -108,10 +115,6 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     g[id] = n('LoraLoaderModelOnly', `LoRA ${i + 1}`, { model, lora_name: l.name, strength_model: l.strength });
     model = [id, 0];
   });
-  const refImages = (p.refImages ?? []).filter(Boolean).slice(0, 9);
-  const refVideos = (p.refVideos ?? []).filter(Boolean).slice(0, 3);
-  const refMods = (p.refMods ?? []).filter((m) => m.name && m.name !== '(none)' && m.strength > 0).slice(0, 8);
-  const hasRefs = refImages.length > 0 || refVideos.length > 0 || refMods.length > 0;
 
   if (p.slaAttention && !speed.pih3Adapter) {
     g.sla = n('H3SLAAttention', 'H3 SLA Attention', {

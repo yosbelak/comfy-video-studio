@@ -69,7 +69,7 @@ export const useCreate = create<CreateState>()(
       seed: randomSeed(),
       randomizeSeed: true,
       count: 1,
-      speed: 'taomate3',
+      speed: 'lightx2v4',
       steps: 30,
       ...DEFAULTS,
       loras: [],
@@ -97,7 +97,7 @@ export const useCreate = create<CreateState>()(
     }),
     {
       name: 'video-studio-create',
-      version: 5,
+      version: 6,
       migrate: (persisted: unknown, version: number) => {
         const st = (persisted ?? {}) as Record<string, unknown>;
         if (st.ref2vaModel === 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va') {
@@ -105,6 +105,9 @@ export const useCreate = create<CreateState>()(
         }
         if (version < 5) {
           st.slaAttention = true;
+        }
+        if (version < 6 && st.speed === 'taomate3') {
+          st.speed = 'lightx2v4';
         }
         return st as unknown as CreateState;
       },

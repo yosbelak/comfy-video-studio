@@ -64,13 +64,18 @@ describe('buildVideoPrompt', () => {
     expect(modeOf({ lastFrame: 'x.png' })).toBe('l2v');
   });
 
-  it('turbo models ignore the speed LoRA: 8 steps, shift 12, no LoRA', () => {
+  it('turbo and FastH3 models ignore the speed LoRA: 8 steps, shift 12, no LoRA', () => {
     const g = buildVideoPrompt({ ...base, model: DEFAULTS.model, speed: 'taomate3' });
     linksOk(g);
     expect(g.speed_lora).toBeUndefined();
     expect(g.sigmas.class_type).toBe('BasicScheduler');
     expect(g.sigmas.inputs.steps).toBe(8);
     expect(g.shift.inputs.shift_video).toBe(12);
+    const fast = buildVideoPrompt({ ...base, model: 'h3\\fasth3_omniref_8step_pruned_int8_convrot.safetensors', speed: 'lightx2v4' });
+    linksOk(fast);
+    expect(fast.speed_lora).toBeUndefined();
+    expect(fast.sigmas.inputs.steps).toBe(8);
+    expect(fast.shift.inputs.shift_video).toBe(12);
   });
 
   it('reference-to-video: uses MiniMaxH3ReferenceToVideo with ref_image_size=max and GetVideoComponents', () => {

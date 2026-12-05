@@ -8,6 +8,7 @@ import { framesFor } from '@/lib/graph';
 import type { Clip } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, Empty, IconButton, Input } from './ui';
+import { LazyVideo } from './LazyVideo';
 
 /** Basic Movie Editor: append clips into a working sequence, preview back-to-back, and export one MP4. */
 export function MovieView() {
@@ -85,7 +86,7 @@ export function MovieView() {
             {bin.map((c) => (
               <div key={c.id} className="flex items-center gap-2 rounded-lg border border-line bg-bg p-1.5 hover:border-line-strong">
                 <div className="relative w-24 shrink-0 overflow-hidden rounded bg-black">
-                  <video src={`${fileUrl(c.video)}#t=0.1`} muted preload="metadata" playsInline className="aspect-video w-full object-cover" />
+                  <LazyVideo src={`${fileUrl(c.video)}#t=0.1`} muted playsInline className="aspect-video w-full object-cover" />
                   <span className="absolute right-1 bottom-0.5 rounded bg-black/75 px-1 font-mono text-[9px] text-white/90">
                     {(framesFor(c.params?.seconds ?? 5) / 24).toFixed(1)}s
                   </span>
@@ -200,7 +201,7 @@ export function MovieView() {
                     )}
                   >
                     <div className="relative overflow-hidden rounded bg-black">
-                      <video src={`${fileUrl(c.video)}#t=0.1`} muted preload="metadata" playsInline className="aspect-video w-full object-cover" />
+                      <LazyVideo src={`${fileUrl(c.video)}#t=0.1`} muted playsInline className="aspect-video w-full object-cover" />
                       <span className="absolute top-1 left-1 rounded bg-black/80 px-1 font-mono text-[9.5px] font-semibold text-accent">#{idx + 1}</span>
                       <span className="absolute right-1 bottom-1 rounded bg-black/80 px-1 font-mono text-[9px] text-white/90">
                         {(framesFor(c.params?.seconds ?? 5) / 24).toFixed(1)}s

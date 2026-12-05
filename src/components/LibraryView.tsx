@@ -6,6 +6,7 @@ import { useUi } from '@/store/create';
 import { framesFor, MODE_LABEL } from '@/lib/graph';
 import { cn } from '@/lib/cn';
 import { Button, Empty, Segmented } from './ui';
+import { LazyVideo } from './LazyVideo';
 
 /** Big grid of every clip; picking one puts it on the studio stage. Select mode deletes in bulk. */
 export function LibraryView() {
@@ -81,7 +82,7 @@ export function LibraryView() {
                   className={cn('w-full overflow-hidden rounded-xl border bg-panel text-left', on ? 'border-danger/70 ring-2 ring-danger/40' : 'border-line hover:border-accent/50')}
                 >
                   <div className="relative aspect-video bg-black">
-                    <video src={`${fileUrl(c.video)}#t=0.1`} muted loop playsInline preload="metadata" className={cn('size-full object-contain', on && 'opacity-60')} onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
+                    <LazyVideo src={`${fileUrl(c.video)}#t=0.1`} muted loop playsInline className={cn('size-full object-contain', on && 'opacity-60')} onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
                     {c.favorite && <Heart className="absolute top-2 right-2 size-4 fill-accent text-accent" />}
                     <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1 font-mono text-[10px] text-white">{(framesFor(c.params.seconds) / 24).toFixed(1)} s</span>
                     {selecting && (

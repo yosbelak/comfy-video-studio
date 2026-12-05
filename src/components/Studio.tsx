@@ -13,6 +13,7 @@ import type { Clip, Job } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, Empty, IconButton, Kbd, Progress, TextArea } from './ui';
 import { Setup } from './Setup';
+import { LazyVideo } from './LazyVideo';
 
 const keys = (id: ShortcutId) => prettyKeys(SHORTCUTS[id].keys);
 const activeJobs = (jobs: Record<string, Job>) => Object.values(jobs).filter((j) => j.status === 'running' || j.status === 'queued' || j.status === 'error').sort((a, b) => a.queuedAt - b.queuedAt);
@@ -483,7 +484,7 @@ function TakesRail() {
             <button onClick={() => pick(c.id)} className={cn('flex w-full gap-2 rounded-lg p-1 text-left max-lg:w-40 max-lg:flex-col', on ? 'bg-accent-soft ring-1 ring-accent/50' : 'hover:bg-raised')}>
               <div className="relative flex shrink-0 overflow-hidden rounded-md bg-black lg:w-28">
                 <span className="sprockets w-1.5 shrink-0 bg-[#1d1d22]" />
-                <video src={`${fileUrl(c.video)}#t=0.1`} muted preload="metadata" playsInline className="aspect-video min-w-0 flex-1 object-cover" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
+                <LazyVideo src={`${fileUrl(c.video)}#t=0.1`} muted playsInline className="aspect-video min-w-0 flex-1 object-cover" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
                 <span className="sprockets w-1.5 shrink-0 bg-[#1d1d22]" />
                 <span className="absolute right-2.5 bottom-0.5 font-mono text-[9px] text-white/90 drop-shadow">{(framesFor(c.params.seconds) / 24).toFixed(1)}s</span>
               </div>

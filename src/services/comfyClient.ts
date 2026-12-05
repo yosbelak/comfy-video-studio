@@ -284,8 +284,12 @@ export class ComfyClient {
 
   async getObjectInfo(force = false): Promise<ObjectInfo> {
     if (this.objectInfoCache && !force) return this.objectInfoCache;
-    this.objectInfoCache = await this.json<ObjectInfo>('/object_info');
-    return this.objectInfoCache;
+    // the full /object_info is ~11 MB and blocks the server ~2 s; the UI only reads these classes
+    const defs = await Promise.all(USED_NODE_CLASSES.map((c) => this.getNodeDef(c).catch(() => undefined)));
+    const info: ObjectInfo = {};
+    USED_NODE_CLASSES.forEach((c, i) => defs[i] && (info[c] = defs[i]));
+    this.objectInfoCache = info;
+    return info;
   }
 
   async getNodeDef(nodeClass: string): Promise<NodeDef | undefined> {
@@ -328,6 +332,20 @@ export class ComfyClient {
 }
 
 // --------------------------------------------------------------- utilities
+
+/** Every node class the UI reads from object_info (comboOptions / presence checks). Add here when you read a new one. */
+export const USED_NODE_CLASSES = [
+  'UNETLoader',
+  'CLIPLoader',
+  'CLIPLoaderGGUF',
+  'VAELoader',
+  'LoraLoaderModelOnly',
+  'MiniMaxH3RefModsLoader',
+  'MiniMaxH3RefModApply',
+  'H3FaceTrackCrop',
+  'SelfLiftAvatarH3Sampler',
+  'MiniMaxH3AutoPrompt',
+];
 
 /** Combo options for a node input, for both legacy ([list, opts]) and v3 (["COMBO", {options}]) specs. */
 export function comboOptions(info: ObjectInfo | null | undefined, nodeClass: string, input: string): string[] {

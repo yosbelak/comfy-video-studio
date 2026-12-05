@@ -343,7 +343,6 @@ export const USED_NODE_CLASSES = [
   'MiniMaxH3RefModsLoader',
   'MiniMaxH3RefModApply',
   'H3FaceTrackCrop',
-  'SelfLiftAvatarH3Sampler',
   'MiniMaxH3AutoPrompt',
 ];
 

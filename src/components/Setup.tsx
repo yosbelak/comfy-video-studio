@@ -6,7 +6,7 @@ import { comboOptions, comfy } from '@/services/comfyClient';
 import { uploadFrame } from '@/services/library';
 import { BASE_STEPS, DEFAULTS, framesFor, isPiH3Model, isTurboModel, modeOf, PI_H3_2STEP_MODEL, SPEEDS } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
-import type { RefImageSize, SelfLiftTilingMode, Speed } from '@/types/video';
+import type { RefImageSize, Speed } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, IconButton, Input, Kbd, Label, Slider, Toggle, fieldCls } from './ui';
 
@@ -624,7 +624,6 @@ function Models() {
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),
       detector: comboOptions(info, 'H3FaceTrackCrop', 'detector'),
-      selfLiftUpscaler: comboOptions(info, 'SelfLiftAvatarH3Sampler', 'upscaler_model'),
     }),
     [info],
   );
@@ -793,55 +792,6 @@ function Models() {
           </select>
         </div>
         <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (sol-attn fallback)" />
-        <Toggle checked={Boolean(s.selfLift)} onChange={(v) => s.set({ selfLift: v })} label="SelfLift Avatar H3 (2-stage fast high-res)" />
-        {s.selfLift && (
-          <div className="space-y-2 rounded-lg border border-line/70 bg-surface/40 p-2.5">
-            <div>
-              <Label hint="latent_upscale_models">Latent upscaler</Label>
-              {sel(
-                'SelfLift latent upscaler',
-                s.selfLiftUpscaler || 'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
-                opts.selfLiftUpscaler.length > 0 ? opts.selfLiftUpscaler : ['minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors', 'none'],
-                (v) => s.set({ selfLiftUpscaler: v }),
-              )}
-            </div>
-            <div>
-              <Label hint="global_stream recommended">High-res VRAM mode</Label>
-              <select
-                aria-label="SelfLift High-res VRAM mode"
-                className={cn(fieldCls, 'h-8 py-0 text-xs')}
-                value={s.selfLiftTiling ?? 'global_stream'}
-                onChange={(e) => s.set({ selfLiftTiling: e.target.value as SelfLiftTilingMode })}
-              >
-                <option value="global_stream">Global stream (full context, low VRAM)</option>
-                <option value="global">Global (full context, compatible)</option>
-                <option value="global_ram">Global RAM (lowest VRAM, slowest)</option>
-                <option value="spatial">Spatial tiles (fastest, anchored)</option>
-                <option value="off">Off (full-frame)</option>
-              </select>
-            </div>
-            <Slider
-              label="Low-res scale"
-              value={s.selfLiftScale ?? 0.5}
-              min={0.25}
-              max={0.75}
-              step={0.05}
-              onChange={(v) => s.set({ selfLiftScale: v })}
-              format={(v) => `${Math.round(v * 100)}%`}
-              hint="Early steps run at this scale, then lift to full res"
-            />
-            <Slider
-              label="Transition step"
-              value={s.selfLiftTransition ?? 0}
-              min={0}
-              max={12}
-              step={1}
-              onChange={(v) => s.set({ selfLiftTransition: Math.round(v) })}
-              format={(v) => (v === 0 ? 'Auto (~65%)' : `Step ${v}`)}
-              hint="0 = automatic based on total steps"
-            />
-          </div>
-        )}
         <Toggle checked={s.interpolate} onChange={(v) => s.set({ interpolate: v })} label="RIFE ×2 → 48 fps" />
         <Toggle checked={Boolean(s.faceRefine)} onChange={(v) => s.set({ faceRefine: v })} label="FaceRefine Plus (Stitch + Flow Lock + Tone)" />
         {s.faceRefine && (

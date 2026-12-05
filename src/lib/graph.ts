@@ -100,8 +100,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   const totalFrames = framesFor(p.seconds);
   const spatialMode = p.spatialTiling ?? 'auto';
   const contextMode = p.contextWindows ?? 'auto';
-  const useSelfLift = Boolean(p.selfLift) && !speed.pih3Adapter;
-  const useSpatialTile = !useSelfLift && (spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768));
+  const useSpatialTile = spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768);
   const useContextWin = contextMode === 'on' || (contextMode === 'auto' && totalFrames > 192);
   const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
   g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
@@ -303,43 +302,9 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       ? n('ManualSigmas', '3-step sigmas', { sigmas: speed.sigmas })
       : n('BasicScheduler', `${steps} steps`, { model: samplerModel, scheduler: 'simple', steps, denoise: 1 });
 
-  if (useSelfLift && steps >= 2) {
-    g.neg = n('ConditioningZeroOut', 'Zero negative (cfg 1)', { conditioning });
-    const rawStep = p.selfLiftTransition && p.selfLiftTransition >= 1 ? Math.round(p.selfLiftTransition) : Math.round(steps * 0.65);
-    const transitionStep = Math.max(1, Math.min(steps - 1, rawStep));
-    const upModel = p.selfLiftUpscaler || 'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors';
-    const rho = upModel === 'none' ? 0.6 : 0.0;
-    const tilingMode = p.selfLiftTiling ?? 'global_stream';
-    const useHighresTiling = tilingMode !== 'off';
-    g.sample = n('SelfLiftAvatarH3Sampler', 'SelfLift Avatar H3', {
-      low_res_model: samplerModel,
-      positive: conditioning,
-      negative: ['neg', 0],
-      vae: ['vae', 0],
-      latent_image: samplerLatent,
-      sampler: ['sampler', 0],
-      sigmas: ['sigmas', 0],
-      seed: p.seed,
-      cfg: 1.0,
-      transition_step: transitionStep,
-      lowres_scale: Math.max(0.25, Math.min(1.0, p.selfLiftScale ?? 0.5)),
-      rho,
-      w_min: 0.5,
-      w_max: 1.0,
-      upscaler_model: upModel,
-      highres_tiling: useHighresTiling,
-      highres_tiling_mode: useHighresTiling ? tilingMode : 'spatial',
-      highres_token_chunk: 4096,
-      highres_weight_cache_gb: 4.0,
-      tiling_mode: 'auto',
-      tiling_tiles: 2,
-      tiling_axis: 'auto',
-    });
-  } else {
-    g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
-    g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: samplerModel, conditioning });
-    g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: samplerLatent });
-  }
+  g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
+  g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: samplerModel, conditioning });
+  g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: samplerLatent });
   let sampledLatent: [string, number] = ['sample', 0];
   if (p.upscale === 'h3_tiled_1.5x' || p.upscale === 'h3_tiled_2x') {
     const scaleFactor = p.upscale === 'h3_tiled_2x' ? 2 : 1.5;

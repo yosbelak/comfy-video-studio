@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Clapperboard, Download, FastForward, Heart, ListPlus, Radio, RotateCcw, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Clapperboard, Download, FastForward, Film, Heart, ListPlus, Radio, RotateCcw, ScanEye, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useCreate, useUi } from '@/store/create';
 import { useMovie } from '@/store/movie';
 import { useRuntime, cancelJob, notify } from '@/services/jobs';
 import { useLibrary, fileUrl } from '@/services/library';
 import { generate } from '@/services/generate';
-import { enhanceWithVlm, useEnhanceProgress } from '@/services/enhance';
+import { enhanceWithVlm, interrogateVideo, useEnhanceProgress, useInterrogation } from '@/services/enhance';
 import { download, extend, pick, remove, removeMany, reuse, toggleFavorite } from '@/services/actions';
 import { framesFor, isPiH3Model, modeOf, MODE_LABEL, speedFor } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
@@ -125,6 +125,9 @@ function ClipBar({ clip }: { clip: Clip }) {
         >
           <ListPlus className="size-3.5" /> + Movie
         </Button>
+        <IconButton label="Interrogate this clip → H3 prompt" onClick={() => void interrogateVideo({ ref: clip.video })}>
+          <ScanEye className="size-4" />
+        </IconButton>
         <IconButton label="Reuse settings + seed (R)" onClick={() => reuse(clip)}>
           <RotateCcw className="size-4" />
         </IconButton>
@@ -148,6 +151,91 @@ function fmtElapsed(ms: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}m ${s}s`;
+}
+
+function VideoToH3() {
+  const s = useCreate();
+  const prog = useEnhanceProgress();
+  const last = useInterrogation((x) => x.last);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const run = (file?: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('video/') && !/\.(mp4|mov|webm|mkv|avi|m4v|gif|mpe?g|wmv|flv|ts)$/i.test(file.name)) {
+      notify('error', 'Drop a video file.');
+      return;
+    }
+    setBusy(true);
+    void interrogateVideo({ file }).finally(() => setBusy(false));
+  };
+  const frames = s.interrogateFrames ?? 16;
+  return (
+    <div
+      className={cn('group relative flex items-center gap-1 rounded-lg', over && 'ring-2 ring-accent')}
+      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        run(e.dataTransfer.files?.[0]);
+      }}
+    >
+      <input ref={input} type="file" accept="video/*,.mkv,.webm,.mov" className="hidden" onChange={(e) => (run(e.target.files?.[0]), (e.target.value = ''))} />
+      <Button size="sm" variant="soft" busy={busy} disabled={prog.active && !busy} onClick={() => input.current?.click()} title="Interrogate any video into an H3 prompt (click or drop a video)">
+        <Film className="size-3.5" /> Video → H3
+      </Button>
+      <select
+        aria-label="Video captioner"
+        title="Vision model that watches the frames"
+        className="h-7 rounded-md border border-line bg-bg px-1 font-mono text-[10.5px] text-soft"
+        value={s.interrogateCaptioner ?? 'qwen'}
+        onChange={(e) => s.set({ interrogateCaptioner: e.target.value as 'qwen' | 'joycaption' })}
+      >
+        <option value="qwen">Qwen 27B</option>
+        <option value="joycaption">JoyCaption</option>
+      </select>
+      <select
+        aria-label="Frames to sample"
+        title="Frames spread evenly over the whole video"
+        className="h-7 rounded-md border border-line bg-bg px-1 font-mono text-[10.5px] text-soft"
+        value={frames}
+        onChange={(e) => s.set({ interrogateFrames: Number(e.target.value) })}
+      >
+        {[8, 12, 16, 24, 32].map((n) => (
+          <option key={n} value={n}>
+            {n} fr
+          </option>
+        ))}
+      </select>
+      <label className="flex cursor-pointer items-center gap-1 font-mono text-[10.5px] text-mute" title="Also use the video's first frame as the start frame (I2V)">
+        <input type="checkbox" className="accent-accent" checked={s.interrogateUseFirstFrame ?? false} onChange={(e) => s.set({ interrogateUseFirstFrame: e.target.checked })} />
+        1st frame
+      </label>
+      <div className="pointer-events-none invisible absolute bottom-full left-0 z-40 mb-2 w-80 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-hover:visible group-hover:opacity-100">
+        <div className="font-semibold text-text">Video → H3 prompt</div>
+        <p className="mt-1 leading-snug text-mute">
+          Samples {frames} frames evenly across the whole video (a 60 s video → 1 frame every {(60 / frames).toFixed(2)} s), captions them with{' '}
+          {(s.interrogateCaptioner ?? 'qwen') === 'qwen' ? 'Qwen 3.8-27B' : 'JoyCaption (per frame)'}, then rewrites with the H3 prompt guide for a {s.seconds} s clip. A short idea in the prompt box steers the rewrite.
+        </p>
+        {(busy || prog.active) && (
+          <div className="mt-2 space-y-1">
+            <Progress value={prog.percent} max={100} />
+            <div className="text-[10.5px] text-text">{prog.stage}</div>
+            {prog.detail && <p className="text-[10.5px] text-mute">{prog.detail}</p>}
+          </div>
+        )}
+        {last && !busy && (
+          <div className="mt-2 border-t border-line/70 pt-2">
+            <div className="font-mono text-[10px] text-mute">
+              Last: {last.frames} fr · {last.duration.toFixed(1)} s · every {last.interval.toFixed(2)} s · {last.captioner}
+            </div>
+            <p className="mt-1 line-clamp-6 text-[10.5px] leading-snug whitespace-pre-line">{last.description}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function Composer() {
@@ -335,6 +423,7 @@ function Composer() {
               </div>
             </div>
           </div>
+          <VideoToH3 />
           <div className="ml-auto flex items-center gap-2">
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">
               {[1, 2, 4].map((n) => (

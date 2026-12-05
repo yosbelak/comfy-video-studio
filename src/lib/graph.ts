@@ -100,7 +100,8 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   const totalFrames = framesFor(p.seconds);
   const spatialMode = p.spatialTiling ?? 'auto';
   const contextMode = p.contextWindows ?? 'auto';
-  const useSpatialTile = spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768);
+  const useSelfLift = Boolean(p.selfLift) && !speed.pih3Adapter;
+  const useSpatialTile = !useSelfLift && (spatialMode === 'on' || (spatialMode === 'auto' && p.width * p.height > 1344 * 768));
   const useContextWin = contextMode === 'on' || (contextMode === 'auto' && totalFrames > 192);
   const unetName = p.model === PI_H3_2STEP_MODEL ? PI_H3_BASE_UNET : p.model;
   g.unet = n('UNETLoader', 'H3 model', { unet_name: unetName, weight_dtype: 'default' });
@@ -267,13 +268,32 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     conditioning = ['refmods_apply', 0];
   }
 
-  g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
-  g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: ['shift', 0], conditioning });
+  let samplerModel: [string, number] = ['shift', 0];
+  let samplerLatent: [string, number] = ['cond', 1];
+  let exactAvatarAudio: [string, number] | null = null;
+  if (p.avatarAudio) {
+    g.avatar_audio_load = n('LoadAudio', 'Avatar source audio', { audio: p.avatarAudio });
+    g.avatar_audio_trim = n('TrimAudioDuration', 'Trim avatar audio', {
+      audio: ['avatar_audio_load', 0],
+      start_index: 0,
+      duration: p.seconds,
+    });
+    g.avatar_audio_lock = n('MiniMaxH3NativeAudioLock', 'Lock avatar audio', {
+      model: samplerModel,
+      av_latent: samplerLatent,
+      audio_vae: ['audio_vae', 0],
+      audio: ['avatar_audio_trim', 0],
+    });
+    samplerModel = ['avatar_audio_lock', 0];
+    samplerLatent = ['avatar_audio_lock', 1];
+    exactAvatarAudio = ['avatar_audio_lock', 2];
+  }
+
   g.sampler = n('KSamplerSelect', 'Sampler', { sampler_name: 'euler' });
   const steps = speed.steps ?? p.steps ?? BASE_STEPS;
   g.sigmas = speed.pih3Adapter
     ? n('pi-Flow Scheduler', `${steps}-step pi-Flow`, {
-        model: ['shift', 0],
+        model: samplerModel,
         steps,
         min_raw_t: 0,
         max_raw_t: speed.maxRawT ?? 0.93,
@@ -281,8 +301,45 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       })
     : speed.sigmas
       ? n('ManualSigmas', '3-step sigmas', { sigmas: speed.sigmas })
-      : n('BasicScheduler', `${steps} steps`, { model: ['shift', 0], scheduler: 'simple', steps, denoise: 1 });
-  g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: ['cond', 1] });
+      : n('BasicScheduler', `${steps} steps`, { model: samplerModel, scheduler: 'simple', steps, denoise: 1 });
+
+  if (useSelfLift && steps >= 2) {
+    g.neg = n('ConditioningZeroOut', 'Zero negative (cfg 1)', { conditioning });
+    const rawStep = p.selfLiftTransition && p.selfLiftTransition >= 1 ? Math.round(p.selfLiftTransition) : Math.round(steps * 0.65);
+    const transitionStep = Math.max(1, Math.min(steps - 1, rawStep));
+    const upModel = p.selfLiftUpscaler || 'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors';
+    const rho = upModel === 'none' ? 0.6 : 0.0;
+    const tilingMode = p.selfLiftTiling ?? 'global_stream';
+    const useHighresTiling = tilingMode !== 'off';
+    g.sample = n('SelfLiftAvatarH3Sampler', 'SelfLift Avatar H3', {
+      low_res_model: samplerModel,
+      positive: conditioning,
+      negative: ['neg', 0],
+      vae: ['vae', 0],
+      latent_image: samplerLatent,
+      sampler: ['sampler', 0],
+      sigmas: ['sigmas', 0],
+      seed: p.seed,
+      cfg: 1.0,
+      transition_step: transitionStep,
+      lowres_scale: Math.max(0.25, Math.min(1.0, p.selfLiftScale ?? 0.5)),
+      rho,
+      w_min: 0.5,
+      w_max: 1.0,
+      upscaler_model: upModel,
+      highres_tiling: useHighresTiling,
+      highres_tiling_mode: useHighresTiling ? tilingMode : 'spatial',
+      highres_token_chunk: 4096,
+      highres_weight_cache_gb: 4.0,
+      tiling_mode: 'auto',
+      tiling_tiles: 2,
+      tiling_axis: 'auto',
+    });
+  } else {
+    g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
+    g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: samplerModel, conditioning });
+    g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: samplerLatent });
+  }
   let sampledLatent: [string, number] = ['sample', 0];
   if (p.upscale === 'h3_tiled_1.5x' || p.upscale === 'h3_tiled_2x') {
     const scaleFactor = p.upscale === 'h3_tiled_2x' ? 2 : 1.5;
@@ -474,7 +531,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     g.rife = n('FrameInterpolate', 'RIFE x2', { interp_model: ['rife_model', 0], images: frames, multiplier: 2 });
     frames = ['rife', 0];
   }
-  g.video = n('CreateVideo', 'Create video', { images: frames, audio: ['decode_audio', 0], fps: p.interpolate ? FPS * 2 : FPS });
+  g.video = n('CreateVideo', 'Create video', { images: frames, audio: exactAvatarAudio ?? ['decode_audio', 0], fps: p.interpolate ? FPS * 2 : FPS });
   g.save = n('SaveVideo', 'Save video', { video: ['video', 0], filename_prefix: prefix, format: 'auto', 'format.codec': 'auto' });
   return g;
 }

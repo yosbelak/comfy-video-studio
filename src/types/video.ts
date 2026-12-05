@@ -12,6 +12,7 @@ export type MusicMode = 'auto' | 'N/A';
 export type EnhancerBackend = 'ref2va' | 'vlm';
 export type TilingMode = 'auto' | 'on' | 'off';
 export type UpscaleMode = 'off' | 'relayvsr_x2' | 'h3_tiled_1.5x' | 'h3_tiled_2x';
+export type SelfLiftTilingMode = 'global_stream' | 'global' | 'global_ram' | 'spatial' | 'off';
 
 export interface LoraPick {
   name: string;
@@ -72,6 +73,18 @@ export interface VideoParams {
   refMods?: RefModPick[];
   /** Master retention multiplier on MiniMaxH3RefModApply (0..1) */
   refModRetention?: number;
+  /** selflift-Avatar: 2-stage low-res -> high-res sampler with audio-mask & VRAM saving */
+  selfLift?: boolean;
+  /** Low-res spatial prefix scale (0.25..0.75, default 0.5) */
+  selfLiftScale?: number;
+  /** Low-res steps before lifting (0 = auto ~65% of steps) */
+  selfLiftTransition?: number;
+  /** External H3 latent upscaler filename or 'none' (SelfLift-zero pixel anchor) */
+  selfLiftUpscaler?: string;
+  /** High-res memory saving mode ('global_stream' recommended with sol-attn/SLA) */
+  selfLiftTiling?: SelfLiftTilingMode;
+  /** Optional source audio file (input/video_studio/...) for audio-driven Avatar lip-sync */
+  avatarAudio?: string;
 }
 
 export interface Clip {

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { ChevronDown, Dices, Film, ImagePlus, Plus, Trash2, Users, X } from 'lucide-react';
+import { ChevronDown, Dices, Film, ImagePlus, Mic, Plus, Trash2, Users, X } from 'lucide-react';
 import { useCreate, ASPECTS, NATIVE_MP, aspectOf, dimsFor, randomSeed } from '@/store/create';
 import { useRuntime } from '@/services/jobs';
 import { comboOptions, comfy } from '@/services/comfyClient';
 import { uploadFrame } from '@/services/library';
 import { BASE_STEPS, DEFAULTS, framesFor, isPiH3Model, isTurboModel, modeOf, PI_H3_2STEP_MODEL, SPEEDS } from '@/lib/graph';
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
-import type { RefImageSize, Speed } from '@/types/video';
+import type { RefImageSize, SelfLiftTilingMode, Speed } from '@/types/video';
 import { cn } from '@/lib/cn';
 import { Button, IconButton, Input, Kbd, Label, Slider, Toggle, fieldCls } from './ui';
 
@@ -83,6 +83,7 @@ export function Setup() {
         ) : (
           <ReferencesPanel />
         )}
+        <AvatarAudioSlot />
       </Section>
       <RefModsSection />
       <Section title="Shot">
@@ -190,6 +191,63 @@ function SpeedPicker() {
         </div>
       )}
     </>
+  );
+}
+
+function AvatarAudioSlot() {
+  const s = useCreate();
+  const audioRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  const pick = async (file?: File | null) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const ext = file.name.split('.').pop() || 'mp3';
+      const uploaded = await uploadFrame(file, `avatar_audio_${Date.now()}.${ext}`);
+      s.set({ avatarAudio: uploaded });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pt-1">
+      <Label
+        hint="optional lip-sync lock"
+        right={
+          s.avatarAudio && (
+            <button onClick={() => s.set({ avatarAudio: undefined })} className="text-[10.5px] text-mute hover:text-danger">
+              Clear
+            </button>
+          )
+        }
+      >
+        Avatar Audio
+      </Label>
+      {s.avatarAudio ? (
+        <div className="flex items-center gap-2 rounded-lg border border-accent/50 bg-accent-soft/40 px-2.5 py-2 text-[11.5px]">
+          <Mic className="size-3.5 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-text" title={s.avatarAudio}>
+            {s.avatarAudio.split('/').pop()}
+          </span>
+          <button aria-label="Remove avatar audio" onClick={() => s.set({ avatarAudio: undefined })} className="text-mute hover:text-danger">
+            <X className="size-3.5" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => audioRef.current?.click()}
+          disabled={busy}
+          className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong bg-bg text-[11px] text-mute hover:border-accent/60 hover:text-soft"
+        >
+          <Mic className="size-3.5" />
+          {busy ? 'Uploading audio…' : 'Upload voice / song (MP3, WAV, MP4)'}
+        </button>
+      )}
+      <input ref={audioRef} type="file" accept="audio/*,video/mp4" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+    </div>
   );
 }
 
@@ -566,6 +624,7 @@ function Models() {
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),
       detector: comboOptions(info, 'H3FaceTrackCrop', 'detector'),
+      selfLiftUpscaler: comboOptions(info, 'SelfLiftAvatarH3Sampler', 'upscaler_model'),
     }),
     [info],
   );
@@ -734,6 +793,55 @@ function Models() {
           </select>
         </div>
         <Toggle checked={s.sparse} onChange={(v) => s.set({ sparse: v })} label="Sparse attention (sol-attn fallback)" />
+        <Toggle checked={Boolean(s.selfLift)} onChange={(v) => s.set({ selfLift: v })} label="SelfLift Avatar H3 (2-stage fast high-res)" />
+        {s.selfLift && (
+          <div className="space-y-2 rounded-lg border border-line/70 bg-surface/40 p-2.5">
+            <div>
+              <Label hint="latent_upscale_models">Latent upscaler</Label>
+              {sel(
+                'SelfLift latent upscaler',
+                s.selfLiftUpscaler || 'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
+                opts.selfLiftUpscaler.length > 0 ? opts.selfLiftUpscaler : ['minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors', 'none'],
+                (v) => s.set({ selfLiftUpscaler: v }),
+              )}
+            </div>
+            <div>
+              <Label hint="global_stream recommended">High-res VRAM mode</Label>
+              <select
+                aria-label="SelfLift High-res VRAM mode"
+                className={cn(fieldCls, 'h-8 py-0 text-xs')}
+                value={s.selfLiftTiling ?? 'global_stream'}
+                onChange={(e) => s.set({ selfLiftTiling: e.target.value as SelfLiftTilingMode })}
+              >
+                <option value="global_stream">Global stream (full context, low VRAM)</option>
+                <option value="global">Global (full context, compatible)</option>
+                <option value="global_ram">Global RAM (lowest VRAM, slowest)</option>
+                <option value="spatial">Spatial tiles (fastest, anchored)</option>
+                <option value="off">Off (full-frame)</option>
+              </select>
+            </div>
+            <Slider
+              label="Low-res scale"
+              value={s.selfLiftScale ?? 0.5}
+              min={0.25}
+              max={0.75}
+              step={0.05}
+              onChange={(v) => s.set({ selfLiftScale: v })}
+              format={(v) => `${Math.round(v * 100)}%`}
+              hint="Early steps run at this scale, then lift to full res"
+            />
+            <Slider
+              label="Transition step"
+              value={s.selfLiftTransition ?? 0}
+              min={0}
+              max={12}
+              step={1}
+              onChange={(v) => s.set({ selfLiftTransition: Math.round(v) })}
+              format={(v) => (v === 0 ? 'Auto (~65%)' : `Step ${v}`)}
+              hint="0 = automatic based on total steps"
+            />
+          </div>
+        )}
         <Toggle checked={s.interpolate} onChange={(v) => s.set({ interpolate: v })} label="RIFE ×2 → 48 fps" />
         <Toggle checked={Boolean(s.faceRefine)} onChange={(v) => s.set({ faceRefine: v })} label="FaceRefine Plus (Stitch + Flow Lock + Tone)" />
         {s.faceRefine && (

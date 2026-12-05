@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { buildEnhancePrompt, formatH3Prompt } from '@/lib/graph';
 import { DEFAULT_REF2VA_ENDPOINT, DEFAULT_REF2VA_MODEL, randomSeed, useCreate } from '@/store/create';
 import { notify, runJob, useRuntime } from './jobs';
+import { uploadFrame } from './library';
+import type { FileRef } from '@/types/video';
 
 export interface EnhanceProgressState {
   active: boolean;
@@ -129,6 +131,125 @@ export async function enhanceWithRef2VA(): Promise<boolean> {
     return false;
   } finally {
     clearInterval(poll);
+  }
+}
+
+export interface InterrogateResult {
+  prompt: string;
+  description: string;
+  captioner: string;
+  frames: number;
+  duration: number;
+  interval: number;
+  firstFrame?: string | null;
+  model?: string;
+  ms: number;
+}
+
+/** Last interrogation (source description), shown in the Enhance popover. */
+export const useInterrogation = create<{ last: InterrogateResult | null }>(() => ({ last: null }));
+
+/**
+ * Video → H3 prompt. Frames are spread evenly over the whole video (duration / N seconds apart),
+ * captioned by JoyCaption or Qwen 3.8-27B, then rewritten with the H3 prompt-writing guide.
+ */
+export async function interrogateVideo(source: { file?: File; ref?: FileRef }): Promise<boolean> {
+  const s = useCreate.getState();
+  const endpoint = s.ref2vaEndpoint || DEFAULT_REF2VA_ENDPOINT;
+  const model = s.ref2vaModel || DEFAULT_REF2VA_MODEL;
+  const captioner = s.interrogateCaptioner ?? 'qwen';
+  const startedAt = Date.now();
+  useEnhanceProgress.setState({
+    active: true,
+    stage: source.file ? 'Uploading video' : 'Connecting',
+    detail: source.file ? source.file.name : 'Sending request to ComfyUI backend…',
+    percent: 1,
+    startedAt,
+    elapsedMs: 0,
+    model: captioner === 'joycaption' ? 'JoyCaption → ' + model : model,
+    endpoint,
+    error: '',
+  });
+  let poll: ReturnType<typeof setInterval> | undefined;
+  try {
+    let body: Record<string, unknown>;
+    if (source.file) {
+      const ext = source.file.name.split('.').pop()?.toLowerCase() || 'mp4';
+      const name = await uploadFrame(source.file, `interrogate_${Date.now()}.${ext}`);
+      body = { video: name };
+    } else if (source.ref) {
+      body = { ref: source.ref };
+    } else {
+      throw new Error('No video given');
+    }
+    poll = setInterval(async () => {
+      try {
+        const pr = await fetch('/video/api/ref2va/progress', { cache: 'no-store' });
+        if (!pr.ok) return;
+        const p = (await pr.json()) as Partial<EnhanceProgressState>;
+        useEnhanceProgress.setState((cur) => ({
+          ...cur,
+          stage: p.stage || cur.stage,
+          detail: p.detail ?? cur.detail,
+          percent: typeof p.percent === 'number' ? p.percent : cur.percent,
+          elapsedMs: Date.now() - startedAt,
+          endpoint: p.endpoint || cur.endpoint,
+        }));
+      } catch {
+        /* keep last state */
+      }
+    }, 700);
+    const res = await fetch('/video/api/interrogate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...body,
+        frames: s.interrogateFrames ?? 16,
+        captioner,
+        seconds: s.seconds,
+        // a short idea in the prompt box steers the rewrite; an old structured H3 prompt does not
+        direction: s.prompt.trim().length < 400 && !/integrated_multimodal_description|subject_definitions/.test(s.prompt) ? s.prompt.trim() : '',
+        speech: s.speechMode ?? 'only if in direction',
+        music: s.musicMode,
+        useFirstFrame: s.interrogateUseFirstFrame ?? false,
+        endpoint,
+        model,
+        autoUnload: s.ref2vaAutoUnload ?? true,
+      }),
+    });
+    const text = await res.text();
+    let data: Partial<InterrogateResult> & { error?: string } = {};
+    try {
+      data = JSON.parse(text);
+    } catch {
+      if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+    }
+    if (res.status === 404 || res.status === 405) throw new Error('Restart ComfyUI once to load the new /video/api/interrogate route.');
+    if (!res.ok) throw new Error(data.error || text || `HTTP ${res.status}`);
+    if (!data.prompt?.trim()) throw new Error('Interrogation returned an empty prompt');
+    const patch: Partial<ReturnType<typeof useCreate.getState>> = { prompt: data.prompt.trim() };
+    if (data.firstFrame) Object.assign(patch, { firstFrame: data.firstFrame, refImages: [], refVideos: [] });
+    useCreate.getState().set(patch);
+    useInterrogation.setState({ last: data as InterrogateResult });
+    const ms = data.ms ?? Date.now() - startedAt;
+    useEnhanceProgress.setState({
+      active: false,
+      stage: 'Done',
+      detail: `${data.frames} frames · 1 every ${(data.interval ?? 0).toFixed(2)} s · ${data.captioner}`,
+      percent: 100,
+      elapsedMs: ms,
+      model: data.model || model,
+      error: '',
+    });
+    notify('ok', `Video → H3 prompt: ${data.frames} frames of ${(data.duration ?? 0).toFixed(1)} s (${Math.round(ms / 1000)} s).`);
+    return true;
+  } catch (e) {
+    const msg = (e as Error).message;
+    useEnhanceProgress.setState({ active: false, stage: 'Failed', detail: msg, percent: 0, elapsedMs: Date.now() - startedAt, error: msg });
+    notify('error', `Video interrogate failed: ${msg}`);
+    return false;
+  } finally {
+    if (poll) clearInterval(poll);
   }
 }
 

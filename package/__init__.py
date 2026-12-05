@@ -6,6 +6,7 @@ Routes (same origin as ComfyUI, so phones on the LAN / Tailscale work without CO
   GET    /video/api/library      every clip record
   PUT    /video/api/clip/{id}    create or replace one record
   DELETE /video/api/clip/{id}    remove a record; its file moves to output/video_studio/.trash
+  POST   /video/api/interrogate  any video -> evenly sampled frames -> JoyCaption/Qwen -> H3 prompt
 """
 import asyncio
 import json
@@ -27,6 +28,16 @@ except ImportError:
     _spec = _ilu.spec_from_file_location("ref2va_enhancer", os.path.join(os.path.dirname(os.path.realpath(__file__)), "ref2va_enhancer.py"))
     ref2va_enhancer = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(ref2va_enhancer)
+
+try:
+    from . import video_interrogator
+except ImportError:
+    import sys as _sys
+    import importlib.util as _ilu
+    _sys.modules.setdefault("ref2va_enhancer", ref2va_enhancer)
+    _spec = _ilu.spec_from_file_location("video_interrogator", os.path.join(os.path.dirname(os.path.realpath(__file__)), "video_interrogator.py"))
+    video_interrogator = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(video_interrogator)
 
 VERSION = "1.1.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -274,6 +285,58 @@ async def enhance_ref2va_route(request):
             endpoint=str(body.get("endpoint") or ref2va_enhancer.DEFAULT_ENDPOINT),
             model=str(body.get("model") or ref2va_enhancer.DEFAULT_MODEL),
             thinking=bool(body.get("thinking", False)),
+            auto_unload=bool(body.get("autoUnload", True)),
+        )
+        return web.json_response(result)
+    except ValueError as e:
+        raise web.HTTPBadRequest(text=str(e))
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=502)
+
+
+def _resolve_video_ref(body):
+    """A video from input/ (uploaded) or output/ (a library clip); never outside those roots."""
+    ref = body.get("ref") if isinstance(body.get("ref"), dict) else None
+    if ref is None and isinstance(body.get("video"), str):
+        ref = {"filename": body["video"], "subfolder": "", "type": "input"}
+    if ref is None and body.get("clipId"):
+        clip = next((c for c in _read_library()["clips"] if c.get("id") == body["clipId"]), None)
+        ref = (clip or {}).get("video")
+    if not isinstance(ref, dict):
+        return None
+    root = folder_paths.get_output_directory() if ref.get("type") == "output" else _input_dir()
+    root = os.path.realpath(root)
+    rel = "/".join(p for p in [(ref.get("subfolder") or "").strip("/\\"), ref.get("filename") or ""] if p)
+    path = os.path.realpath(os.path.join(root, rel.replace("\\", "/")))
+    if not path.startswith(root + os.sep) or not os.path.isfile(path):
+        return None
+    return path
+
+
+@routes.post("/video/api/interrogate")
+async def interrogate_route(request):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="body must be a JSON object")
+    path = _resolve_video_ref(body)
+    if not path:
+        raise web.HTTPBadRequest(text="video not found (upload it first or pick a library clip)")
+    from pathlib import Path as _P
+    try:
+        result = await asyncio.to_thread(
+            video_interrogator.interrogate,
+            video_path=_P(path),
+            input_dir=_input_dir(),
+            frames=int(body.get("frames") or 16),
+            captioner=str(body.get("captioner") or "qwen"),
+            seconds=float(body.get("seconds") or 5),
+            direction=str(body.get("direction") or ""),
+            speech=str(body.get("speech") or "only if in direction"),
+            music=str(body.get("music") or "auto"),
+            use_first_frame=bool(body.get("useFirstFrame", False)),
+            endpoint=str(body.get("endpoint") or ref2va_enhancer.DEFAULT_ENDPOINT),
+            model=str(body.get("model") or ref2va_enhancer.DEFAULT_MODEL),
+            joy_model=str(body.get("joyModel") or video_interrogator.JOYCAPTION_MODEL),
             auto_unload=bool(body.get("autoUnload", True)),
         )
         return web.json_response(result)

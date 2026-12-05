@@ -131,7 +131,7 @@ def _sample_video_frames(path: Path, count: int = 4, max_side: int = 768):
                 "-show_entries", "stream=duration,avg_frame_rate:format=duration",
                 "-of", "json", str(path),
             ],
-            capture_output=True, text=True, timeout=30, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True,
         )
         data = json.loads(probe.stdout)
         stream = data["streams"][0]
@@ -293,6 +293,13 @@ def _http_json(url: str, payload: dict | None = None, timeout: int = 10):
 
 
 def _list_loaded_models(endpoint: str) -> list[str] | None:
+    # LM Studio's /v1/models lists every DOWNLOADED model (JIT), so a "match" there skipped our
+    # `lms load --context-length` and the request JIT-loaded at 8k. /api/v0 has the real state.
+    try:
+        data = _http_json(endpoint.rstrip("/") + "/api/v0/models", timeout=3)
+        return [m.get("id", "") for m in data.get("data", []) if isinstance(m, dict) and m.get("state") == "loaded"]
+    except Exception:
+        pass
     try:
         data = _http_json(endpoint.rstrip("/") + "/v1/models", timeout=3)
         return [m.get("id", "") for m in data.get("data", []) if isinstance(m, dict)]
@@ -318,7 +325,7 @@ def _detect_lms_endpoint(lms: str | None) -> str | None:
     if not lms:
         return None
     try:
-        res = subprocess.run([lms, "status"], capture_output=True, text=True, timeout=10)
+        res = subprocess.run([lms, "status"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         text = (res.stdout or "") + "\n" + (res.stderr or "")
         m = re.search(r"Server:\s*ON\s*\(port:\s*(\d+)\)", text, re.I)
         if m:
@@ -370,12 +377,28 @@ def enhance_prompt(
     model: str = DEFAULT_MODEL,
     thinking: bool = False,
     auto_unload: bool = True,
+    progress_range: tuple[int, int] = (0, 100),
+    extra_user_text: str = "",
 ) -> dict:
-    """Run Qwen 3.8-27B-Ref2VA via LM Studio / OpenAI-compatible server and return enhanced prompt."""
+    """Run Qwen 3.8-27B-Ref2VA via LM Studio / OpenAI-compatible server and return enhanced prompt.
+
+    progress_range maps this function's 0-100 progress into a slice of a larger job (video interrogation).
+    """
     started = time.perf_counter()
     endpoint = (endpoint or DEFAULT_ENDPOINT).strip().rstrip("/")
     model = (model or DEFAULT_MODEL).strip()
-    _PROGRESS["startedAt"] = int(time.time() * 1000)
+    lo, hi = progress_range
+    nested = lo > 0
+
+    def _set_progress(stage, detail, percent, **kw):  # noqa: shadow module helper with range mapping
+        if nested and kw.get("active") is False and stage == "Done":
+            percent, kw["active"] = hi, True  # caller finishes the overall job
+        else:
+            percent = lo + percent * (hi - lo) / 100 if percent else (0 if stage == "Failed" else lo)
+        globals()["_set_progress"](stage, detail, percent, **kw)
+
+    if not nested:
+        _PROGRESS["startedAt"] = int(time.time() * 1000)
     _set_progress("Preparing media", "Encoding references and MiniMax H3 guide…", 8, active=True, endpoint=endpoint, model=model)
 
     try:
@@ -390,6 +413,8 @@ def enhance_prompt(
             ref_images=ref_images,
             ref_videos=ref_videos,
         )
+        if extra_user_text:
+            messages[1]["content"].append({"type": "text", "text": extra_user_text})
 
         lms = _find_lms()
         loaded_by_us = False
@@ -410,7 +435,7 @@ def enhance_prompt(
 
         if loaded is None and lms and _is_loopback(endpoint):
             _set_progress("Starting LM Studio", "Launching local LM Studio server…", 34, active=True, endpoint=endpoint, model=model)
-            subprocess.run([lms, "server", "start"], capture_output=True, text=True, timeout=30)
+            subprocess.run([lms, "server", "start"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             for _ in range(10):
                 time.sleep(0.5)
                 detected = _detect_lms_endpoint(lms)
@@ -430,7 +455,7 @@ def enhance_prompt(
             _set_progress("Loading 27B model", f"Loading {model} onto GPU…", 45, active=True, endpoint=endpoint, model=model)
             res = subprocess.run(
                 [lms, "load", model, "--gpu", "max", "--context-length", "16384", "--yes"],
-                capture_output=True, text=True, timeout=180,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
             )
             if res.returncode != 0:
                 raise RuntimeError(f"lms load failed: {(res.stderr or res.stdout).strip()[-300:]}")
@@ -445,13 +470,13 @@ def enhance_prompt(
             "temperature": 0.7,
             "top_p": 0.8,
             "top_k": 20,
-            "max_tokens": 8192 if thinking else 4096,
+            "max_tokens": 8192,  # the Heretic rewriter reasons even with enable_thinking off (seen 4k reasoning tokens)
             "chat_template_kwargs": {"enable_thinking": bool(thinking)},
         }
 
         _set_progress("Generating H3 prompt", f"Running {target_model} inference…", 65, active=True, endpoint=endpoint, model=target_model)
         try:
-            data = _http_json(endpoint + "/v1/chat/completions", payload=payload, timeout=300)
+            data = _http_json(endpoint + "/v1/chat/completions", payload=payload, timeout=600)
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", errors="replace")[:400]
             raise RuntimeError(f"LLM server HTTP {e.code}: {body}") from e
@@ -461,7 +486,7 @@ def enhance_prompt(
             if auto_unload and lms and _is_loopback(endpoint) and (loaded_by_us or auto_unload):
                 _set_progress("Unloading 27B model", "Freeing GPU VRAM for MiniMax H3 render…", 92, active=True, endpoint=endpoint, model=target_model)
                 try:
-                    subprocess.run([lms, "unload", target_model], capture_output=True, text=True, timeout=30)
+                    subprocess.run([lms, "unload", target_model], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
                 except Exception:
                     pass
 
@@ -469,9 +494,14 @@ def enhance_prompt(
         msg = choice.get("message") or {}
         raw_content = (msg.get("content") or "").strip()
         cleaned, inline_reasoning = _strip_thinking(raw_content)
+        if not cleaned and "<think>" in raw_content and "</think>" not in raw_content:
+            inline_reasoning = raw_content.replace("<think>", "").strip()
         reasoning = (msg.get("reasoning") or msg.get("reasoning_content") or inline_reasoning or "").strip()
         if not cleaned:
-            raise RuntimeError("Qwen 3.8-27B-Ref2VA returned an empty prompt")
+            raise RuntimeError(
+                f"Qwen 3.8-27B-Ref2VA returned an empty prompt (finish_reason={choice.get('finish_reason')}, "
+                f"reasoning {len(reasoning)} chars, usage={data.get('usage')})"
+            )
 
         ms = int((time.perf_counter() - started) * 1000)
         _set_progress("Done", f"Enhanced in {round(ms / 1000)} s", 100, active=False, endpoint=endpoint, model=target_model)

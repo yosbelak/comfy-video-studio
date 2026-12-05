@@ -52,6 +52,12 @@ interface CreateState extends VideoParams {
   vlmModel: string;
   speechMode: SpeechMode;
   musicMode: MusicMode;
+  /** Video → H3 prompt: which vision model watches the sampled frames */
+  interrogateCaptioner: 'qwen' | 'joycaption';
+  /** frames sampled evenly across the whole source video (60 s / 16 = 1 frame every 3.75 s) */
+  interrogateFrames: number;
+  /** also set the source's first frame as the I2V start frame */
+  interrogateUseFirstFrame: boolean;
   set: (p: Partial<CreateState>) => void;
 }
 
@@ -90,6 +96,12 @@ export const useCreate = create<CreateState>()(
       refImageSize: 'max',
       refMods: [],
       refModRetention: 1.0,
+      selfLift: false,
+      selfLiftScale: 0.5,
+      selfLiftTransition: 0,
+      selfLiftUpscaler: 'minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors',
+      selfLiftTiling: 'global_stream',
+      avatarAudio: undefined,
       enhancerBackend: 'ref2va',
       ref2vaEndpoint: DEFAULT_REF2VA_ENDPOINT,
       ref2vaModel: DEFAULT_REF2VA_MODEL,
@@ -97,6 +109,9 @@ export const useCreate = create<CreateState>()(
       vlmModel: DEFAULT_VLM,
       speechMode: 'only if in direction',
       musicMode: 'auto',
+      interrogateCaptioner: 'qwen',
+      interrogateFrames: 16,
+      interrogateUseFirstFrame: false,
       set,
     }),
     {

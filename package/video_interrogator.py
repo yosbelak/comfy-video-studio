@@ -6,6 +6,8 @@ Pipeline (all local, LM Studio / OpenAI-compatible server):
   2. Caption them with a vision model:
        - "qwen": minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va-heretic sees all frames at once and
                  writes a chronological description.
+       - "qwen4": unsloth's Qwen4-35B-A3B (qwen4-35b-a3b) sees all frames at once, then unloads so
+                 the 27B rewriter fits.
        - "joycaption": llama-joycaption-beta-one-hf-llava captions each frame; captions are joined
                  into a timestamped timeline.
   3. Pass the description through the H3 prompt-writing guide (ref2va_enhancer.enhance_prompt,
@@ -33,6 +35,7 @@ if "rx" not in globals() or rx is None:
     _spec.loader.exec_module(rx)
 
 JOYCAPTION_MODEL = "llama-joycaption-beta-one-hf-llava"
+QWEN4_MODEL = "qwen4-35b-a3b"
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".gif", ".mpg", ".mpeg", ".wmv", ".flv", ".ts"}
 
 QWEN_DESCRIBE_SYSTEM = (
@@ -161,7 +164,9 @@ def _ensure_loaded(endpoint: str, loaded: list[str], model: str, lms: str | None
         return hit, False
     if not (lms and rx._is_loopback(endpoint)):
         return model, False  # remote server: let it JIT-load
-    res = subprocess.run([lms, "load", model, "--gpu", "max", "--context-length", str(ctx), "--yes"],
+    # Qwen4 35B-A3B is ~31 GB: let LM Studio pick a partial offload instead of failing on "max"
+    gpu = [] if "qwen4" in model.lower() else ["--gpu", "max"]
+    res = subprocess.run([lms, "load", model, *gpu, "--context-length", str(ctx), "--yes"],
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     if res.returncode != 0:
         raise RuntimeError(f"lms load {model} failed: {(res.stderr or res.stdout).strip()[-300:]}")
@@ -183,8 +188,11 @@ def _chat(endpoint: str, model: str, messages: list, max_tokens: int, temperatur
         "temperature": temperature,
         "top_p": 0.9,
         "max_tokens": max_tokens,
-        "chat_template_kwargs": {"enable_thinking": False},
     }
+    if "qwen4" in model.lower():
+        payload["reasoning_effort"] = "none"  # LM Studio ignores enable_thinking for Qwen4's template
+    else:
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
     try:
         data = rx._http_json(endpoint + "/v1/chat/completions", payload=payload, timeout=timeout)
     except urllib.error.HTTPError as e:
@@ -215,7 +223,8 @@ def interrogate(
     started = time.perf_counter()
     rx._PROGRESS["startedAt"] = int(time.time() * 1000)
     P = lambda stage, detail, pct, **kw: rx._set_progress(stage, detail, pct, active=True, **kw)  # noqa: E731
-    captioner = "joycaption" if str(captioner).lower().startswith("joy") else "qwen"
+    captioner = str(captioner).lower()
+    captioner = "joycaption" if captioner.startswith("joy") else "qwen4" if captioner == "qwen4" else "qwen"
     model = (model or rx.DEFAULT_MODEL).strip()
     try:
         frames = max(1, min(64, int(frames or 16)))
@@ -230,13 +239,15 @@ def interrogate(
             P("Freeing GPU VRAM", "Unloading ComfyUI models…", 12, endpoint=endpoint)
             rx._free_comfy_vram()
 
-        captions: list[str] = []
-        if captioner == "joycaption":
-            # Qwen and JoyCaption do not both fit in 24 GB: drop Qwen if it is sitting in VRAM
+        if captioner != "qwen":
+            # the captioner and the 27B rewriter do not both fit in 24 GB: drop the 27B if it is sitting in VRAM
             q = _match(loaded, model)
             if q and rx._is_loopback(endpoint):
                 _unload(lms, endpoint, q)
                 loaded = [m for m in loaded if m != q]
+
+        captions: list[str] = []
+        if captioner == "joycaption":
             P("Loading JoyCaption", f"Loading {joy_model}…", 14, model=joy_model)
             jm, joy_ours = _ensure_loaded(endpoint, loaded, joy_model, lms, 8192)
             try:
@@ -252,8 +263,9 @@ def interrogate(
                     _unload(lms, endpoint, jm)  # must leave room for the 27B rewriter
             description = "\n".join(captions)
         else:
-            P("Loading Qwen 27B", f"Loading {model}…", 14, model=model)
-            qm, _ = _ensure_loaded(endpoint, loaded, model, lms, 32768)
+            vision = QWEN4_MODEL if captioner == "qwen4" else model
+            P("Loading Qwen4" if captioner == "qwen4" else "Loading Qwen 27B", f"Loading {vision}…", 14, model=vision)
+            qm, _ = _ensure_loaded(endpoint, loaded, vision, lms, 32768)
             P("Describing video", f"{qm} is watching {len(urls)} frames…", 22, model=qm)
             content: list[dict] = [{"type": "text", "text": (
                 f"Source video duration: {duration:.2f} s. {len(urls)} frames sampled evenly, "
@@ -264,17 +276,21 @@ def interrogate(
                 content.append({"type": "text", "text": f"Frame at {ts:.2f}s:"})
                 content.append({"type": "image_url", "image_url": {"url": url}})
             content.append({"type": "text", "text": "Describe the whole video now, chronologically."})
-            description = _chat(endpoint, qm, [
-                {"role": "system", "content": QWEN_DESCRIBE_SYSTEM},
-                {"role": "user", "content": content},
-            ], max_tokens=4096, temperature=0.4)
+            try:
+                description = _chat(endpoint, qm, [
+                    {"role": "system", "content": QWEN_DESCRIBE_SYSTEM},
+                    {"role": "user", "content": content},
+                ], max_tokens=4096, temperature=0.4)
+            finally:
+                if captioner == "qwen4":
+                    _unload(lms, endpoint, qm)  # must leave room for the 27B rewriter
         if not description.strip():
             raise RuntimeError(f"{captioner} returned an empty description")
 
         first_frame = save_first_frame(video_path, input_dir) if use_first_frame else None
 
         # make sure the rewriter has room: caption timeline (~6k tokens) + reasoning + the H3 prompt
-        if captioner == "joycaption":
+        if captioner != "qwen":
             P("Loading Qwen 27B", f"Loading {model} (32k context)…", 50, model=model)
             _ensure_loaded(endpoint, rx._list_loaded_models(endpoint) or [], model, lms, 32768)
 

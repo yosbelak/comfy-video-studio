@@ -190,9 +190,10 @@ function VideoToH3() {
         title="Vision model that watches the frames"
         className="h-7 rounded-md border border-line bg-bg px-1 font-mono text-[10.5px] text-soft"
         value={s.interrogateCaptioner ?? 'qwen'}
-        onChange={(e) => s.set({ interrogateCaptioner: e.target.value as 'qwen' | 'joycaption' })}
+        onChange={(e) => s.set({ interrogateCaptioner: e.target.value as 'qwen' | 'qwen4' | 'joycaption' })}
       >
         <option value="qwen">Qwen 27B</option>
+        <option value="qwen4">Qwen4 35B</option>
         <option value="joycaption">JoyCaption</option>
       </select>
       <select
@@ -216,7 +217,7 @@ function VideoToH3() {
         <div className="font-semibold text-text">Video → H3 prompt</div>
         <p className="mt-1 leading-snug text-mute">
           Samples {frames} frames evenly across the whole video (a 60 s video → 1 frame every {(60 / frames).toFixed(2)} s), captions them with{' '}
-          {(s.interrogateCaptioner ?? 'qwen') === 'qwen' ? 'Qwen 3.8-27B' : 'JoyCaption (per frame)'}, then rewrites with the H3 prompt guide for a {s.seconds} s clip. A short idea in the prompt box steers the rewrite.
+          {{ qwen: 'Qwen 3.8-27B', qwen4: 'Qwen4 35B-A3B', joycaption: 'JoyCaption (per frame)' }[s.interrogateCaptioner ?? 'qwen']}, then rewrites with the H3 prompt guide for a {s.seconds} s clip. A short idea in the prompt box steers the rewrite.
         </p>
         {(busy || prog.active) && (
           <div className="mt-2 space-y-1">

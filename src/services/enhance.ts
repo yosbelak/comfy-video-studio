@@ -151,7 +151,7 @@ export const useInterrogation = create<{ last: InterrogateResult | null }>(() =>
 
 /**
  * Video → H3 prompt. Frames are spread evenly over the whole video (duration / N seconds apart),
- * captioned by JoyCaption or Qwen 3.8-27B, then rewritten with the H3 prompt-writing guide.
+ * captioned by JoyCaption, Qwen4 35B-A3B or Qwen 3.8-27B, then rewritten with the H3 prompt-writing guide.
  */
 export async function interrogateVideo(source: { file?: File; ref?: FileRef }): Promise<boolean> {
   const s = useCreate.getState();
@@ -166,7 +166,7 @@ export async function interrogateVideo(source: { file?: File; ref?: FileRef }): 
     percent: 1,
     startedAt,
     elapsedMs: 0,
-    model: captioner === 'joycaption' ? 'JoyCaption → ' + model : model,
+    model: captioner === 'joycaption' ? 'JoyCaption → ' + model : captioner === 'qwen4' ? 'Qwen4 → ' + model : model,
     endpoint,
     error: '',
   });

@@ -53,7 +53,7 @@ interface CreateState extends VideoParams {
   speechMode: SpeechMode;
   musicMode: MusicMode;
   /** Video → H3 prompt: which vision model watches the sampled frames */
-  interrogateCaptioner: 'qwen' | 'joycaption';
+  interrogateCaptioner: 'qwen' | 'qwen4' | 'joycaption';
   /** frames sampled evenly across the whole source video (60 s / 16 = 1 frame every 3.75 s) */
   interrogateFrames: number;
   /** also set the source's first frame as the I2V start frame */

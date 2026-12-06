@@ -106,13 +106,13 @@ describe('buildVideoPrompt', () => {
     expect(g.guider.inputs.conditioning).toEqual(['refmods_apply', 0]);
   });
 
-  it('H3 SLA Attention: wires H3SLAAttention instead of BlockSparseAttention, with Light reference_protection when RefMods active', () => {
+  it('H3 SLA Attention: wires H3SLAAttention instead of BlockSparseAttention, with Heavy Enforcement reference_protection when RefMods active', () => {
     const g = buildVideoPrompt({ ...base, sparse: true, slaAttention: true, refMods: [{ name: 'my_ref', strength: 1.0, copies: 1 }] });
     linksOk(g);
     expect(g.sla.class_type).toBe('H3SLAAttention');
     expect(g.sla.inputs.sparsity_ratio).toBe(0.8);
     expect(g.sla.inputs.block_size).toBe('32');
-    expect(g.sla.inputs.reference_protection).toBe('Light');
+    expect(g.sla.inputs.reference_protection).toBe('Heavy Enforcement');
     expect(g.sparse).toBeUndefined();
     expect(g.shift.inputs.model).toEqual(['sla', 0]);
     expect(g.refmods_apply.inputs.conditioning).toEqual(['cond', 0]);

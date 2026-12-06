@@ -135,7 +135,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
       dense_backend: 'comfy_kitchen',
       disable_fp16_accum: true,
       stabilize_motion: false,
-      reference_protection: hasRefs ? 'Light' : 'Off',
+      reference_protection: hasRefs ? 'Heavy Enforcement' : 'Off', // Light is only approximated on the comfy_kitchen engine
       tail_correction: false,
       use_int8_qk: true,
     });

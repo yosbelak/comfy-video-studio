@@ -134,17 +134,32 @@ describe('buildVideoPrompt', () => {
     expect(hiRes.context_windows.inputs.context_length).toBe(124);
     expect(hiRes.sla).toBeUndefined();
 
-    const upH3 = buildVideoPrompt({ ...base, upscale: 'h3_tiled_1.5x' });
-    linksOk(upH3);
-    expect(upH3.up_tiled.class_type).toBe('MMH3TiledDiffusion');
-    expect(upH3.up_params.class_type).toBe('MMH3LatentUpscaleParams');
-    expect(upH3.up_sample.class_type).toBe('MMH3UltimateUpscale');
-
     const upVsr = buildVideoPrompt({ ...base, upscale: 'relayvsr_x2' });
     linksOk(upVsr);
     expect(upVsr.vsr_cond.class_type).toBe('RelayVSRConditioning');
     expect(upVsr.vsr_decode.class_type).toBe('VSRDecode');
     expect(upVsr.video.inputs.images).toEqual(['vsr_decode', 0]);
+
+    const upKand = buildVideoPrompt({ ...base, upscale: 'kandinsky_x2' });
+    linksOk(upKand);
+    expect(upKand.kandinsky_loader.class_type).toBe('KandinskyVideoSRLoader');
+    expect(upKand.kandinsky_vsr.class_type).toBe('KandinskyVideoSRUpscale');
+    expect(upKand.save.inputs.video).toEqual(['kandinsky_vsr', 0]);
+
+    const upMax = buildVideoPrompt({ ...base, upscale: 'kandinsky_x2_dlss5' });
+    linksOk(upMax);
+    expect(upMax.kandinsky_vsr.class_type).toBe('KandinskyVideoSRUpscale');
+    expect(upMax.kandinsky_unpack.class_type).toBe('GetVideoComponents');
+    expect(upMax.dlss5_settings.class_type).toBe('DLSS5Settings');
+    expect(upMax.dlss5_enhance.class_type).toBe('DLSS5EnhanceImages');
+    expect(upMax.video.inputs.images).toEqual(['dlss5_enhance', 0]);
+    expect(upMax.video.inputs.audio).toEqual(['kandinsky_unpack', 1]);
+
+    const dlssOnly = buildVideoPrompt({ ...base, dlss5: true });
+    linksOk(dlssOnly);
+    expect(dlssOnly.dlss5_free.class_type).toBe('VRAM_Debug');
+    expect(dlssOnly.dlss5_enhance.class_type).toBe('DLSS5EnhanceImages');
+    expect(dlssOnly.video.inputs.images).toEqual(['dlss5_enhance', 0]);
 
     const solVae = buildVideoPrompt({ ...base, videoVae: 'minimax_h3_sol_vae_int8_convrot.safetensors', tiledVae: true });
     linksOk(solVae);

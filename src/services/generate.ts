@@ -43,6 +43,7 @@ export function generate(count = useCreate.getState().count) {
     spatialTiling: s.spatialTiling ?? 'auto',
     contextWindows: s.contextWindows ?? 'auto',
     upscale: s.upscale ?? 'off',
+    dlss5: Boolean(s.dlss5),
     interpolate: s.interpolate,
     faceRefine: s.faceRefine,
     faceRefineStrength: s.faceRefineStrength,

@@ -6,8 +6,8 @@ Pipeline (all local, LM Studio / OpenAI-compatible server):
   2. Caption them with a vision model:
        - "qwen": minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va-heretic sees all frames at once and
                  writes a chronological description.
-       - "qwen4": unsloth's Qwen4-35B-A3B (qwen4-35b-a3b) sees all frames at once, then unloads so
-                 the 27B rewriter fits.
+       - "qwen4": huihui-ai's Huihui-Qwen4-35B-A3B-abliterated (huihui-qwen4-35b-a3b-abliterated) sees
+                 all frames at once, then unloads so the 27B rewriter fits.
        - "joycaption": llama-joycaption-beta-one-hf-llava captions each frame; captions are joined
                  into a timestamped timeline.
   3. Pass the description through the H3 prompt-writing guide (ref2va_enhancer.enhance_prompt,
@@ -35,7 +35,7 @@ if "rx" not in globals() or rx is None:
     _spec.loader.exec_module(rx)
 
 JOYCAPTION_MODEL = "llama-joycaption-beta-one-hf-llava"
-QWEN4_MODEL = "qwen4-35b-a3b"
+QWEN4_MODEL = "huihui-qwen4-35b-a3b-abliterated"
 VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".gif", ".mpg", ".mpeg", ".wmv", ".flv", ".ts"}
 
 QWEN_DESCRIBE_SYSTEM = (
@@ -158,19 +158,43 @@ def _match(loaded: list[str], model: str) -> str | None:
     return next((m for m in loaded if model.lower() in m.lower() and "mmproj" not in m.lower()), None)
 
 
+def _resolve_lms_model_key(lms: str | None, model: str) -> str:
+    """Resolve a model name or substring to its exact LM Studio modelKey via `lms ls --json`."""
+    if not lms:
+        return model
+    try:
+        res = subprocess.run([lms, "ls", "--json"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        items = json.loads(res.stdout or "[]")
+        if not isinstance(items, list):
+            return model
+        llm_items = [it for it in items if isinstance(it, dict) and it.get("modelKey") and "mmproj" not in str(it.get("modelKey")).lower()]
+        keys = [str(it["modelKey"]) for it in llm_items]
+        hit = _match(keys, model)
+        if hit:
+            return hit
+        wanted = model.lower()
+        for it in llm_items:
+            if wanted in str(it.get("path") or "").lower():
+                return str(it["modelKey"])
+    except Exception:
+        pass
+    return model
+
+
 def _ensure_loaded(endpoint: str, loaded: list[str], model: str, lms: str | None, ctx: int) -> tuple[str, bool]:
-    hit = _match(loaded, model)
+    load_key = _resolve_lms_model_key(lms, model)
+    hit = _match(loaded, load_key) or _match(loaded, model)
     if hit:
         return hit, False
     if not (lms and rx._is_loopback(endpoint)):
-        return model, False  # remote server: let it JIT-load
-    # Qwen4 35B-A3B is ~31 GB: let LM Studio pick a partial offload instead of failing on "max"
-    gpu = [] if "qwen4" in model.lower() else ["--gpu", "max"]
-    res = subprocess.run([lms, "load", model, *gpu, "--context-length", str(ctx), "--yes"],
+        return load_key, False  # remote server: let it JIT-load
+    # Qwen4 35B-A3B (e.g. Huihui abliterated Q2_K_XL): let LM Studio pick GPU offload cleanly
+    gpu = [] if "qwen4" in load_key.lower() else ["--gpu", "max"]
+    res = subprocess.run([lms, "load", load_key, *gpu, "--context-length", str(ctx), "--yes"],
                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
     if res.returncode != 0:
-        raise RuntimeError(f"lms load {model} failed: {(res.stderr or res.stdout).strip()[-300:]}")
-    return _match(rx._list_loaded_models(endpoint) or [], model) or model, True
+        raise RuntimeError(f"lms load {load_key} failed: {(res.stderr or res.stdout).strip()[-300:]}")
+    return _match(rx._list_loaded_models(endpoint) or [], load_key) or load_key, True
 
 
 def _unload(lms: str | None, endpoint: str, model: str):

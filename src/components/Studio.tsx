@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Clapperboard, Download, FastForward, Film, Heart, ListPlus, Radio, RotateCcw, ScanEye, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { Clapperboard, Download, FastForward, Film, Heart, ListPlus, MoreHorizontal, Radio, RotateCcw, ScanEye, SlidersHorizontal, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import { useCreate, useUi } from '@/store/create';
 import { useMovie } from '@/store/movie';
 import { useRuntime, cancelJob, notify } from '@/services/jobs';
@@ -11,7 +11,7 @@ import { framesFor, isPiH3Model, modeOf, MODE_LABEL, speedFor } from '@/lib/grap
 import { SHORTCUTS, prettyKeys, type ShortcutId } from '@/lib/shortcuts';
 import type { Clip, Job } from '@/types/video';
 import { cn } from '@/lib/cn';
-import { Button, Empty, IconButton, Kbd, Progress, TextArea } from './ui';
+import { Button, Empty, IconButton, Kbd, Label, Popover, Progress, TextArea, fieldCls } from './ui';
 import { Setup } from './Setup';
 import { LazyVideo } from './LazyVideo';
 
@@ -20,7 +20,7 @@ const activeJobs = (jobs: Record<string, Job>) => Object.values(jobs).filter((j)
 
 export function StudioView() {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] lg:h-full lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)_280px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] lg:h-full lg:min-h-0 lg:grid-cols-[300px_minmax(0,1fr)_256px]">
       <aside className="border-line max-lg:order-3 max-lg:border-t lg:min-h-0 lg:overflow-y-auto lg:border-r">
         <Setup />
       </aside>
@@ -105,11 +105,11 @@ function ClipBar({ clip }: { clip: Clip }) {
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-semibold">{clip.title}</div>
         <div className="mt-0.5 truncate font-mono text-[10.5px] text-mute">
-          {MODE_LABEL[clip.mode]} · {p.width}×{p.height} · {(framesFor(p.seconds) / 24).toFixed(1)} s{p.interpolate ? ' · 48 fps' : ''} · {speedFor(p)?.label} · seed {p.seed}
-          {clip.renderMs ? ` · ${Math.round(clip.renderMs / 1000)} s render` : ''}
+          {MODE_LABEL[clip.mode]} · {p.width}×{p.height} · {(framesFor(p.seconds) / 24).toFixed(1)}s{p.interpolate ? ' · 48fps' : ''} · {speedFor(p)?.label} · #{p.seed}
+          {clip.renderMs ? ` · ${Math.round(clip.renderMs / 1000)}s` : ''}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         <Button size="sm" variant="soft" busy={busy} className="shrink-0 whitespace-nowrap" title="Extend from the last frame (E)" onClick={() => (setBusy(true), void extend(clip).finally(() => setBusy(false)))}>
           <FastForward className="size-3.5" /> Extend
         </Button>
@@ -125,21 +125,58 @@ function ClipBar({ clip }: { clip: Clip }) {
         >
           <ListPlus className="size-3.5" /> + Movie
         </Button>
-        <IconButton label="Interrogate this clip → H3 prompt" onClick={() => void interrogateVideo({ ref: clip.video })}>
-          <ScanEye className="size-4" />
-        </IconButton>
-        <IconButton label="Reuse settings + seed (R)" onClick={() => reuse(clip)}>
-          <RotateCcw className="size-4" />
-        </IconButton>
         <IconButton label="Favorite (F)" active={clip.favorite} onClick={() => toggleFavorite(clip)}>
           <Heart className={cn('size-4', clip.favorite && 'fill-current')} />
         </IconButton>
         <IconButton label="Download (D)" onClick={() => download(clip)}>
           <Download className="size-4" />
         </IconButton>
-        <IconButton label="Delete (Shift+Del)" className="hover:text-danger" onClick={() => remove(clip)}>
-          <Trash2 className="size-4" />
-        </IconButton>
+        <Popover
+          align="end"
+          side="top"
+          className="w-48 p-1.5"
+          trigger={(open, toggle) => (
+            <IconButton label="More clip actions" active={open} onClick={toggle}>
+              <MoreHorizontal className="size-4" />
+            </IconButton>
+          )}
+        >
+          {(close) => (
+            <div className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  void interrogateVideo({ ref: clip.video });
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-raised hover:text-text"
+              >
+                <ScanEye className="size-3.5" /> Interrogate → H3
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  reuse(clip);
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-soft transition-colors hover:bg-raised hover:text-text"
+              >
+                <RotateCcw className="size-3.5" /> Reuse settings &amp; seed
+              </button>
+              <div className="my-1 border-t border-line" />
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  void remove(clip);
+                }}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-danger transition-colors hover:bg-[#f2646418]"
+              >
+                <Trash2 className="size-3.5" /> Delete clip
+              </button>
+            </div>
+          )}
+        </Popover>
       </div>
     </div>
   );
@@ -170,9 +207,10 @@ function VideoToH3() {
     void interrogateVideo({ file }).finally(() => setBusy(false));
   };
   const frames = s.interrogateFrames ?? 16;
+  const captioner = s.interrogateCaptioner ?? 'qwen';
   return (
     <div
-      className={cn('group relative flex items-center gap-1 rounded-lg', over && 'ring-2 ring-accent')}
+      className={cn('inline-flex items-center gap-0.5 rounded-lg', over && 'ring-2 ring-accent')}
       onDragOver={(e) => (e.preventDefault(), setOver(true))}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
@@ -182,59 +220,87 @@ function VideoToH3() {
       }}
     >
       <input ref={input} type="file" accept="video/*,.mkv,.webm,.mov" className="hidden" onChange={(e) => (run(e.target.files?.[0]), (e.target.value = ''))} />
-      <Button size="sm" variant="soft" busy={busy} disabled={prog.active && !busy} onClick={() => input.current?.click()} title="Interrogate any video into an H3 prompt (click or drop a video)">
+      <Button
+        size="sm"
+        variant="ghost"
+        busy={busy}
+        disabled={prog.active && !busy}
+        onClick={() => input.current?.click()}
+        title="Interrogate any video into an H3 prompt (click or drop a video)"
+      >
         <Film className="size-3.5" /> Video → H3
       </Button>
-      <select
-        aria-label="Video captioner"
-        title="Vision model that watches the frames"
-        className="h-7 rounded-md border border-line bg-bg px-1 font-mono text-[10.5px] text-soft"
-        value={s.interrogateCaptioner ?? 'qwen'}
-        onChange={(e) => s.set({ interrogateCaptioner: e.target.value as 'qwen' | 'qwen4' | 'joycaption' })}
-      >
-        <option value="qwen">Qwen 27B</option>
-        <option value="qwen4">Qwen4 35B</option>
-        <option value="joycaption">JoyCaption</option>
-      </select>
-      <select
-        aria-label="Frames to sample"
-        title="Frames spread evenly over the whole video"
-        className="h-7 rounded-md border border-line bg-bg px-1 font-mono text-[10.5px] text-soft"
-        value={frames}
-        onChange={(e) => s.set({ interrogateFrames: Number(e.target.value) })}
-      >
-        {[8, 12, 16, 24, 32].map((n) => (
-          <option key={n} value={n}>
-            {n} fr
-          </option>
-        ))}
-      </select>
-      <label className="flex cursor-pointer items-center gap-1 font-mono text-[10.5px] text-mute" title="Also use the video's first frame as the start frame (I2V)">
-        <input type="checkbox" className="accent-accent" checked={s.interrogateUseFirstFrame ?? false} onChange={(e) => s.set({ interrogateUseFirstFrame: e.target.checked })} />
-        1st frame
-      </label>
-      <div className="pointer-events-none invisible absolute bottom-full left-0 z-40 mb-2 w-80 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-hover:visible group-hover:opacity-100">
-        <div className="font-semibold text-text">Video → H3 prompt</div>
-        <p className="mt-1 leading-snug text-mute">
-          Samples {frames} frames evenly across the whole video (a 60 s video → 1 frame every {(60 / frames).toFixed(2)} s), captions them with{' '}
-          {{ qwen: 'Qwen 3.8-27B', qwen4: 'Qwen4 35B-A3B', joycaption: 'JoyCaption (per frame)' }[s.interrogateCaptioner ?? 'qwen']}, then rewrites with the H3 prompt guide for a {s.seconds} s clip. A short idea in the prompt box steers the rewrite.
-        </p>
-        {(busy || prog.active) && (
-          <div className="mt-2 space-y-1">
-            <Progress value={prog.percent} max={100} />
-            <div className="text-[10.5px] text-text">{prog.stage}</div>
-            {prog.detail && <p className="text-[10.5px] text-mute">{prog.detail}</p>}
-          </div>
+      <Popover
+        align="start"
+        side="top"
+        className="w-72 space-y-3 p-3"
+        trigger={(open, toggle) => (
+          <IconButton label="Video → H3 options" active={open} onClick={toggle} className="size-7">
+            <SlidersHorizontal className="size-3.5" />
+          </IconButton>
         )}
-        {last && !busy && (
-          <div className="mt-2 border-t border-line/70 pt-2">
-            <div className="font-mono text-[10px] text-mute">
-              Last: {last.frames} fr · {last.duration.toFixed(1)} s · every {last.interval.toFixed(2)} s · {last.captioner}
+      >
+        {() => (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-text">Video → H3 Options</span>
+              <span className="font-mono text-[10px] text-mute">{frames} fr</span>
             </div>
-            <p className="mt-1 line-clamp-6 text-[10.5px] leading-snug whitespace-pre-line">{last.description}</p>
-          </div>
+            <div>
+              <Label>Captioner</Label>
+              <select
+                aria-label="Video captioner"
+                className={cn(fieldCls, 'h-8 py-0 text-xs')}
+                value={captioner}
+                onChange={(e) => s.set({ interrogateCaptioner: e.target.value as 'qwen' | 'qwen4' | 'joycaption' })}
+              >
+                <option value="qwen">Qwen 27B</option>
+                <option value="qwen4">Huihui Qwen4 35B</option>
+                <option value="joycaption">JoyCaption</option>
+              </select>
+            </div>
+            <div>
+              <Label>Frames to sample</Label>
+              <select
+                aria-label="Frames to sample"
+                className={cn(fieldCls, 'h-8 py-0 text-xs')}
+                value={frames}
+                onChange={(e) => s.set({ interrogateFrames: Number(e.target.value) })}
+              >
+                {[8, 12, 16, 24, 32].map((n) => (
+                  <option key={n} value={n}>
+                    {n} frames
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-soft">
+              <span>Use 1st frame as start frame (I2V)</span>
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={s.interrogateUseFirstFrame ?? false}
+                onChange={(e) => s.set({ interrogateUseFirstFrame: e.target.checked })}
+              />
+            </label>
+            {(busy || prog.active) && (
+              <div className="space-y-1 border-t border-line pt-2">
+                <Progress value={prog.percent} max={100} />
+                <div className="text-[10.5px] text-text">{prog.stage}</div>
+                {prog.detail && <p className="text-[10.5px] text-mute">{prog.detail}</p>}
+              </div>
+            )}
+            {last && !busy && (
+              <div className="border-t border-line pt-2">
+                <div className="font-mono text-[10px] text-mute">
+                  Last: {last.frames} fr · {last.duration.toFixed(1)}s · {last.captioner}
+                </div>
+                <p className="mt-1 line-clamp-4 text-[10.5px] leading-snug text-soft whitespace-pre-line">{last.description}</p>
+              </div>
+            )}
+          </>
         )}
-      </div>
+      </Popover>
     </div>
   );
 }
@@ -304,7 +370,14 @@ function Composer() {
     s.tiledVae !== false ? 'TiledVAE' : '',
     s.spatialTiling === 'on' || ((s.spatialTiling ?? 'auto') === 'auto' && s.width * s.height > 1344 * 768) ? 'TileDiff' : '',
     ctxWinActive ? 'CtxWin' : '',
-    s.upscale && s.upscale !== 'off' ? (s.upscale === 'relayvsr_x2' ? 'RelayVSR 2×' : s.upscale === 'h3_tiled_2x' ? 'H3Up 2×' : 'H3Up 1.5×') : '',
+    s.upscale && s.upscale !== 'off'
+      ? s.upscale === 'relayvsr_x2'
+        ? 'RelayVSR 2×'
+        : s.upscale === 'kandinsky_x2'
+          ? 'Kandinsky 2×'
+          : 'Kandinsky 2× + DLSS 5'
+      : '',
+    s.dlss5 && s.upscale !== 'kandinsky_x2_dlss5' ? 'DLSS 5' : '',
     s.faceRefine ? `FaceRefine (${(s.faceRefineStrength ?? 0.3).toFixed(2)})` : '',
     s.interpolate ? 'RIFE 48fps' : '',
     s.loras.length ? `${s.loras.length} LoRA` : '',
@@ -344,16 +417,12 @@ function Composer() {
           onChange={(e) => s.set({ prompt: e.target.value })}
           placeholder={
             mode === 'r2v'
-              ? 'Describe the scene using <Picture 1> or <Video 1>, or click Enhance (27B) to build a structured MiniMax H3 prompt.'
-              : 'Describe the shot and sound, or click Enhance (27B) to expand a rough idea with your local Qwen 3.8-27B-Ref2VA model.'
+              ? 'Describe the scene with <Picture 1> or <Video 1>, or click Enhance…'
+              : 'Describe the shot and audio, or click Enhance to expand a rough idea…'
           }
           className="max-h-36 border-0 bg-transparent focus:ring-0"
         />
-        <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
-          <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[10.5px] text-accent">{MODE_LABEL[mode]}</span>
-          <span className="font-mono text-[10.5px] text-mute">
-            {s.width}×{s.height} · {s.seconds} s
-          </span>
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
           <div className="group relative">
             <Button
               size="sm"
@@ -364,7 +433,7 @@ function Composer() {
                 void enhanceWithVlm().finally(() => setEnhancing(false));
               }}
             >
-              <Wand2 className="size-3.5" /> {isRef2va ? 'Enhance (27B)' : 'AI Enhance'}
+              <Wand2 className="size-3.5" /> Enhance
             </Button>
             <div className="pointer-events-none invisible absolute bottom-full left-0 z-40 mb-2 w-72 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
               <div className="flex items-center justify-between gap-2">
@@ -426,6 +495,9 @@ function Composer() {
           </div>
           <VideoToH3 />
           <div className="ml-auto flex items-center gap-2">
+            <span className="font-mono text-[10.5px] text-mute max-sm:hidden">
+              <span className="text-accent">{MODE_LABEL[mode]}</span> · {s.width}×{s.height} · {s.seconds}s
+            </span>
             <div role="radiogroup" aria-label="Takes per queue" className="flex rounded-lg border border-line p-0.5" title="Takes per queue (T)">
               {[1, 2, 4].map((n) => (
                 <button key={n} role="radio" aria-checked={s.count === n} onClick={() => s.set({ count: n })} className={cn('h-7 rounded-md px-2 font-mono text-[11px]', s.count === n ? 'bg-raised text-text' : 'text-mute hover:text-soft')}>
@@ -441,7 +513,6 @@ function Composer() {
                     {videoPct !== null ? `${videoPct}%` : 'REC'}
                   </span>
                 )}
-                <Kbd keys={keys('queue')} className="ml-1 opacity-70 pointer-coarse:hidden [&_kbd]:border-black/20 [&_kbd]:bg-black/10 [&_kbd]:text-[#2a1a00]" />
               </Button>
               <div className="pointer-events-none invisible absolute right-0 bottom-full z-40 mb-2 w-76 rounded-xl border border-line-strong bg-panel/95 p-3 text-[11px] text-soft opacity-0 shadow-2xl backdrop-blur-md transition-all duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
                 {runningVideo || totalQueued > 0 ? (
@@ -571,12 +642,10 @@ function TakesRail() {
           const on = !follow || !queue.some((j) => j.status === 'running') ? c.id === current : false;
           return (
             <div key={c.id} className="group relative shrink-0">
-            <button onClick={() => pick(c.id)} className={cn('flex w-full gap-2 rounded-lg p-1 text-left max-lg:w-40 max-lg:flex-col', on ? 'bg-accent-soft ring-1 ring-accent/50' : 'hover:bg-raised')}>
-              <div className="relative flex shrink-0 overflow-hidden rounded-md bg-black lg:w-28">
-                <span className="sprockets w-1.5 shrink-0 bg-[#1d1d22]" />
+            <button onClick={() => pick(c.id)} className={cn('flex w-full gap-2 rounded-lg p-1.5 text-left transition-colors max-lg:w-40 max-lg:flex-col', on ? 'bg-accent-soft ring-1 ring-accent/50' : 'hover:bg-raised')}>
+              <div className="relative flex shrink-0 overflow-hidden rounded-md bg-black lg:w-24">
                 <LazyVideo src={`${fileUrl(c.video)}#t=0.1`} muted playsInline className="aspect-video min-w-0 flex-1 object-cover" onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()} />
-                <span className="sprockets w-1.5 shrink-0 bg-[#1d1d22]" />
-                <span className="absolute right-2.5 bottom-0.5 font-mono text-[9px] text-white/90 drop-shadow">{(framesFor(c.params.seconds) / 24).toFixed(1)}s</span>
+                <span className="absolute right-1 bottom-0.5 rounded bg-black/70 px-1 font-mono text-[9px] text-white/90">{(framesFor(c.params.seconds) / 24).toFixed(1)}s</span>
               </div>
               <div className="min-w-0 py-0.5">
                 <div className="line-clamp-2 text-[11.5px] leading-snug">{c.title}</div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -180,5 +180,56 @@ export function Kbd({ keys, className }: { keys: string[]; className?: string })
         </kbd>
       ))}
     </span>
+  );
+}
+
+export function Popover({
+  trigger,
+  children,
+  align = 'end',
+  side = 'top',
+  className,
+}: {
+  trigger: (open: boolean, toggle: () => void) => ReactNode;
+  children: (close: () => void) => ReactNode;
+  align?: 'start' | 'end';
+  side?: 'top' | 'bottom';
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative inline-flex">
+      {trigger(open, () => setOpen((o) => !o))}
+      {open && (
+        <div
+          className={cn(
+            'absolute z-40 rounded-xl border border-line-strong bg-panel p-2 shadow-2xl',
+            side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
+            align === 'end' ? 'right-0' : 'left-0',
+            className,
+          )}
+        >
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
   );
 }

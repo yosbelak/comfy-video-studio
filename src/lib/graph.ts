@@ -305,49 +305,7 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
   g.noise = n('RandomNoise', 'Seed', { noise_seed: p.seed });
   g.guider = n('BasicGuider', 'Guider (cfg 1)', { model: samplerModel, conditioning });
   g.sample = n('SamplerCustomAdvanced', 'Sampling', { noise: ['noise', 0], guider: ['guider', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: samplerLatent });
-  let sampledLatent: [string, number] = ['sample', 0];
-  if (p.upscale === 'h3_tiled_1.5x' || p.upscale === 'h3_tiled_2x') {
-    const scaleFactor = p.upscale === 'h3_tiled_2x' ? 2 : 1.5;
-    const snap32 = (v: number) => Math.max(64, Math.round(v / 32) * 32);
-    const upW = snap32(p.width * scaleFactor);
-    const upH = snap32(p.height * scaleFactor);
-    let upModel: [string, number] = ['shift', 0];
-    if (!useSpatialTile) {
-      g.up_tiled = n('MMH3TiledDiffusion', 'H3 Upscale Tiled Diffusion (1024px)', {
-        model: upModel,
-        method: 'gaussian',
-        tile_width: 1024,
-        tile_height: 1024,
-        tile_overlap: 256,
-      });
-      upModel = ['up_tiled', 0];
-    }
-    g.up_params = n('MMH3LatentUpscaleParams', `Latent upscale (${upW}x${upH})`, {
-      method: 'bilinear',
-      width: upW,
-      height: upH,
-    });
-    g.up_noise = n('RandomNoise', 'Upscale seed', { noise_seed: (p.seed + 2) >>> 0 });
-    const upSteps = Math.max(4, speed.steps ?? 8);
-    g.up_sigmas = n('BasicScheduler', `H3 Upscale (${upSteps} steps, 35%)`, {
-      model: upModel,
-      scheduler: 'simple',
-      steps: upSteps,
-      denoise: 0.35,
-    });
-    g.up_sample = n('MMH3UltimateUpscale', `H3 Tiled Upscale (${scaleFactor}x)`, {
-      model: upModel,
-      conditioning,
-      latent: sampledLatent,
-      noise: ['up_noise', 0],
-      sampler: ['sampler', 0],
-      sigmas: ['up_sigmas', 0],
-      cfg: 1.0,
-      latent_upscale_param: ['up_params', 0],
-    });
-    sampledLatent = ['up_sample', 0];
-  }
-  g.free_after = n('PixaromaFreeVram', 'Free VRAM (before decode)', { value: sampledLatent, FreeVramState: FREE });
+  g.free_after = n('PixaromaFreeVram', 'Free VRAM (before decode)', { value: ['sample', 0], FreeVramState: FREE });
   g.decode = speed.dwd
     ? n('DWD Decode', 'Decode video (DWD)', { samples: ['free_after', 0] })
     : n('VAEDecode', 'Decode video', { samples: ['free_after', 0], vae: ['vae', 0] });
@@ -491,12 +449,99 @@ export function buildVideoPrompt(p: VideoParams, prefix = 'video_studio/clip'): 
     });
     frames = ['vsr_decode', 0];
   }
+  const useKandinsky = p.upscale === 'kandinsky_x2' || p.upscale === 'kandinsky_x2_dlss5';
+  const useDlss5 = Boolean(p.dlss5) || p.upscale === 'kandinsky_x2_dlss5';
+  let videoAudio: [string, number] = exactAvatarAudio ?? ['decode_audio', 0];
+
+  if (useKandinsky) {
+    g.kandinsky_pack = n('CreateVideo', 'Pack video for Kandinsky VSR', {
+      images: frames,
+      audio: videoAudio,
+      fps: FPS,
+      bit_depth: 'auto',
+      color_space: 'sRGB',
+      chroma_subsampling: 'auto',
+      codec: 'none',
+    });
+    g.kandinsky_free = n('VRAM_Debug', 'Free VRAM (before Kandinsky VSR)', {
+      empty_cache: true,
+      gc_collect: true,
+      unload_all_models: true,
+      any_input: ['kandinsky_pack', 0],
+    });
+    g.kandinsky_loader = n('KandinskyVideoSRLoader', 'Load Kandinsky 6.0 VSR', {
+      dit: 'kandinsky-sr\\kandinsky6_vsr_2.0_distilled2steps_bf16.safetensors',
+      kvae: 'kandinsky-sr\\kandinsky_kvae_3d_2.0_t4s16_bf16.safetensors',
+      upscaler_x2: 'kandinsky-sr\\kandinsky6_sr_latent_upscaler_x2_bf16.safetensors',
+      upscaler_x4: 'kandinsky-sr\\kandinsky6_sr_latent_upscaler_x4_bf16.safetensors',
+      second_gpu: 'none',
+    });
+    g.kandinsky_vsr = n('KandinskyVideoSRUpscale', 'Kandinsky 6.0 VSR (2×)', {
+      models: ['kandinsky_loader', 0],
+      video: ['kandinsky_free', 0],
+      scale: '2x',
+      seed: 42,
+      overlap: 0.2,
+      encoder: 'auto',
+      fps: FPS,
+      kernels: 'fast',
+      window_frames: 361,
+      stitch: 'pixels',
+    });
+    if (!useDlss5 && !p.interpolate) {
+      g.save = n('SaveVideo', 'Save video', { video: ['kandinsky_vsr', 0], filename_prefix: prefix, format: 'auto', 'format.codec': 'auto' });
+      return g;
+    }
+    g.kandinsky_free_after = n('VRAM_Debug', 'Free VRAM (after Kandinsky VSR)', {
+      empty_cache: true,
+      gc_collect: true,
+      unload_all_models: true,
+      any_input: ['kandinsky_vsr', 0],
+    });
+    g.kandinsky_unpack = n('GetVideoComponents', 'Extract Kandinsky frames & audio', { video: ['kandinsky_free_after', 0] });
+    frames = ['kandinsky_unpack', 0];
+    videoAudio = ['kandinsky_unpack', 1];
+  }
+
+  if (useDlss5) {
+    if (!useKandinsky) {
+      g.dlss5_free = n('VRAM_Debug', 'Free VRAM (before DLSS 5)', {
+        empty_cache: true,
+        gc_collect: true,
+        unload_all_models: true,
+        any_input: frames,
+      });
+      frames = ['dlss5_free', 0];
+    }
+    g.dlss5_settings = n('DLSS5Settings', 'DLSS 5 Settings (1× DLAA · Preset M)', {
+      upscaling_mode: '1x (DLAA / native)',
+      nr_preset: 'Default',
+      nr_style: 'Default',
+      nr_intensity: 0.8,
+      local_tone_strength: 1.0,
+      local_structure_strength: 2.0,
+      skin_structure_strength: 2.0,
+      automatic_mask: true,
+      dlss_model_preset: 'M',
+      motion: 'auto',
+      scene_change_threshold: 0.24,
+      warmup_frames: 0,
+      runtime_dir: '',
+    });
+    g.dlss5_enhance = n('DLSS5EnhanceImages', 'DLSS 5 Neural Pass', {
+      images: frames,
+      settings: ['dlss5_settings', 0],
+      verify_neural_rendering: true,
+    });
+    frames = ['dlss5_enhance', 0];
+  }
+
   if (p.interpolate) {
     g.rife_model = n('FrameInterpolationModelLoader', 'RIFE', { model_name: 'rife_v4.26.safetensors' });
     g.rife = n('FrameInterpolate', 'RIFE x2', { interp_model: ['rife_model', 0], images: frames, multiplier: 2 });
     frames = ['rife', 0];
   }
-  g.video = n('CreateVideo', 'Create video', { images: frames, audio: exactAvatarAudio ?? ['decode_audio', 0], fps: p.interpolate ? FPS * 2 : FPS });
+  g.video = n('CreateVideo', 'Create video', { images: frames, audio: videoAudio, fps: p.interpolate ? FPS * 2 : FPS });
   g.save = n('SaveVideo', 'Save video', { video: ['video', 0], filename_prefix: prefix, format: 'auto', 'format.codec': 'auto' });
   return g;
 }

@@ -11,7 +11,7 @@ export type SpeechMode = 'only if in direction' | 'no speech' | 'invent a line';
 export type MusicMode = 'auto' | 'N/A';
 export type EnhancerBackend = 'ref2va' | 'vlm';
 export type TilingMode = 'auto' | 'on' | 'off';
-export type UpscaleMode = 'off' | 'relayvsr_x2' | 'h3_tiled_1.5x' | 'h3_tiled_2x';
+export type UpscaleMode = 'off' | 'relayvsr_x2' | 'kandinsky_x2' | 'kandinsky_x2_dlss5';
 
 export interface LoraPick {
   name: string;
@@ -49,8 +49,10 @@ export interface VideoParams {
   spatialTiling?: TilingMode;
   /** MiniMaxH3ContextWindows temporal tiling ('auto' enables above 8s, or >5s with RefMods) */
   contextWindows?: TilingMode;
-  /** Optional 2nd-pass upscale: RelayVSR x2 (fast 1-step) or H3 Tiled Upscale 1.5x/2x */
+  /** Optional 2nd-pass upscale: RelayVSR x2, H3 Tiled 1.5x/2x, or Kandinsky 6.0 VSR 2x (+ optional DLSS 5) */
   upscale?: UpscaleMode;
+  /** Optional NVIDIA DLSS 5 Neural Rendering Pass (1x DLAA / Preset M) */
+  dlss5?: boolean;
   /** RIFE x2 to 48 fps */
   interpolate: boolean;
   /** Optional H3 FaceRefine Plus pass (Track -> H3 img2img -> Stitch Plus -> Flow Lock -> Tone Match) */

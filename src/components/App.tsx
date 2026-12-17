@@ -3,13 +3,13 @@ import { Clapperboard, Keyboard } from 'lucide-react';
 import { initJobs, notify, useRuntime } from '@/services/jobs';
 import { loadLibrary, useLibrary } from '@/services/library';
 import { repairModels, useUi, type View } from '@/store/create';
-import { SHORTCUTS, prettyKeys } from '@/lib/shortcuts';
+import { SHORTCUTS } from '@/lib/shortcuts';
 import { cn } from '@/lib/cn';
 import { StudioView } from './Studio';
 import { LibraryView } from './LibraryView';
 import { MovieView } from './MovieView';
 import { ShortcutHelp, useShortcuts } from './Shortcuts';
-import { IconButton, Kbd } from './ui';
+import { IconButton } from './ui';
 import { useMovie } from '@/store/movie';
 
 const TABS: { view: View; label: string; keys: string }[] = [
@@ -68,10 +68,19 @@ function TopBar() {
       </div>
       <nav role="tablist" className="ml-2 flex rounded-lg border border-line bg-bg p-0.5">
         {TABS.map((t) => (
-          <button key={t.view} role="tab" aria-selected={view === t.view} onClick={() => useUi.getState().set({ view: t.view })} className={cn('flex h-7 items-center gap-2 rounded-md px-3 text-[12.5px] font-medium', view === t.view ? 'bg-raised text-text' : 'text-mute hover:text-soft')}>
+          <button
+            key={t.view}
+            role="tab"
+            aria-selected={view === t.view}
+            title={`${t.label} (${t.keys})`}
+            onClick={() => useUi.getState().set({ view: t.view })}
+            className={cn(
+              'flex h-7 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-colors',
+              view === t.view ? 'bg-raised text-text' : 'text-mute hover:text-soft',
+            )}
+          >
             {t.label}
-            {t.view === 'movie' && movieCount > 0 && <span className="rounded bg-accent-soft px-1 font-mono text-[10px] text-accent">{movieCount}</span>}
-            <Kbd keys={prettyKeys(t.keys)} className="max-md:hidden" />
+            {t.view === 'movie' && movieCount > 0 && <span className="rounded bg-accent-soft px-1.5 font-mono text-[10px] text-accent">{movieCount}</span>}
           </button>
         ))}
       </nav>

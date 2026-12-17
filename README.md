@@ -4,94 +4,135 @@
 
 # Comfy Video Studio
 
-**A prompt-first video studio for ComfyUI and MiniMax H3.** Write a shot, drop in a frame if you like, press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. Picture and sound come out together. No node graph.
+**A calm, prompt-first video studio for ComfyUI and MiniMax H3.**  
+Write a shot, drop frames or subject references, press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. Video and synchronized audio render together — no node graph required.
 
-**ComfyUI custom node · Desktop · Phones and tablets**
+<p>
+  <img src="https://img.shields.io/badge/ComfyUI-Custom_Node-ffb547?style=flat-square&logo=python&logoColor=1f1300" alt="ComfyUI Custom Node">
+  <img src="https://img.shields.io/badge/Engine-MiniMax_H3-ff6b4a?style=flat-square" alt="MiniMax H3">
+  <img src="https://img.shields.io/badge/React_19-TypeScript-3178c6?style=flat-square&logo=react&logoColor=white" alt="React 19 + TypeScript">
+  <img src="https://img.shields.io/badge/Tailwind_CSS-v4-38bdf8?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4">
+  <img src="https://img.shields.io/badge/Tested-RTX_3090_24GB-76b900?style=flat-square&logo=nvidia&logoColor=white" alt="RTX 3090 24GB">
+</p>
 
-[Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Development](#development)
+**ComfyUI Custom Node · Desktop · Phones & Tablets**
+
+[Features](#features) · [Enhance & Upscale Presets](#enhance--upscale-presets-rtx-3090-24-gb) · [Screenshots](#screenshots) · [Install](#install) · [Shortcuts](#keyboard-shortcuts) · [Development](#development)
+
+<br>
 
 <img src="docs/screenshots/studio.webp" alt="Comfy Video Studio: a 15-second sunset clip on the stage, its first frame in the setup panel and the rest of the story in the takes rail" width="100%">
 
-<sub>Every clip on this page was made in the studio: six 15-second takes at 1344×768, each one <b>extended</b> from the last frame of the one before.</sub>
+<sub>Every clip above was generated in the studio: six 15-second takes at 1344×768, each <b>extended</b> from the last frame of the one before.</sub>
 
 </div>
 
+---
+
 ## Features
 
-- **Every H3 mode from one screen.** Leave the frames empty for text to video, drop a first frame for image to video, add a last frame to land on it, or use only a last frame. The mode badge updates as you go.
-- **References & RefMods.** Switch Inputs to **References** to anchor subjects with up to 9 reference images (`<Picture 1..9>`) and 3 reference videos (`<Video 1..3>`) via `MiniMaxH3ReferenceToVideo`, and stack no-training **RefMods** adapters (`models/refmods/`) with per-adapter strength, copies, and master retention.
-- **AI Prompt Enhance & Format H3.** Turn rough shot ideas into structured H3 prompts with a local VLM (`MiniMaxH3AutoPrompt`) or one-click H3 formatting, complete with speech-direction controls.
-- **Movie Editor.** Open the **Movie** tab (<kbd>3</kbd>) to sequence clips from your library into a timeline, preview back-to-back, reorder takes, and export one stitched MP4.
-- **Sound included.** H3 writes the soundtrack, ambience and dialogue with the picture. Describe the sound and quote the lines; it lip-syncs them.
-- **Extend.** One click takes the last frame of a clip and makes it the first frame of the next take, so short clips chain into longer scenes.
-- **Live stage.** The running take plays on the stage with a red REC light, sampler previews and a progress bar. Pick any finished clip to watch it instead; press <kbd>L</kbd> to jump back to the live render.
-- **Batch queueing.** Queue ×1, ×2 or ×4 takes at once, each with its own seed (or consecutive seeds when the seed is fixed).
-- **Aspect + megapixels.** Eight aspect ratios and a 0.24–4 MP slider; 0.98 MP is H3's native 1344×768. A dropped first frame keeps its exact shape.
-- **Speed options.** Turbo checkpoints are detected and run at 8 steps. On the base model, pick TaoMate 3-step, lightx2v 4- or 8-step, Hyperflow 8-step, or no speed LoRA with your own step count.
-- **LoRA stack, sparse attention, RIFE ×2.** Add any H3 LoRAs, turn on block-sparse attention (about 30–40 % faster at 768p) and interpolate to 48 fps.
-- **Shared library.** Clips are stored on the ComfyUI machine, so every device sees the same library. Favorite, reuse settings and seed, download, and delete one clip, a selection, or everything that is not a favorite (deleted files go to a trash folder).
-- **Keyboard first.** Queue, cancel, scrub through clips, extend, favorite, resize and more without the mouse. Press <kbd>?</kbd> for the list.
-- **Works on phones.** The layout stacks into stage, prompt and takes on a phone, and on iPhone and iPad the page can be added to the home screen.
+| | Capability | Details |
+| :---: | :--- | :--- |
+| **1** | **Every H3 Mode in One View** | Text-to-Video (`T2V`), Image-to-Video (`I2V`), First + Last Frame (`FL2V`), End-on-Frame (`L2V`), and Reference-to-Video (`R2V`) — auto-detected from your inputs. |
+| **2** | **References & RefMods** | Anchor identities with up to **9 reference images** (`<Picture 1..9>`) and **3 reference videos** (`<Video 1..3>`), plus up to **8 no-training RefMods** (`models/refmods/`) with per-adapter strength, copies, and master retention. |
+| **3** | **Video → H3 & AI Enhance** | Drop any video to interrogate sampled frames into a structured MiniMax H3 prompt (Qwen 27B / Qwen4 35B / JoyCaption), or expand rough ideas via local **Qwen 3.8-27B-Ref2VA** (LM Studio) or ComfyUI VLM. |
+| **4** | **Native Audio & Avatar Lip-Sync** | H3 generates dialogue, SFX, and music natively — or attach an **Avatar Audio** track (MP3/WAV/MP4) to lock exact voice/song lip-sync. |
+| **5** | **Benchmark-Backed Enhance & Upscale** | One-click presets for **DLSS 5**, **RelayVSR 2×**, **Kandinsky 6.0 VSR 2×**, **FaceRefine Plus** (Track → H3 img2img → Stitch Plus → Flow Lock → Tone Match), and **RIFE ×2 → 48 fps**. |
+| **6** | **Speed & VRAM Guards** | Supports **pi-H3 2-step (DWD)**, 8-step Turbo/FastH3 checkpoints, lightx2v 4/8-step, Hyperflow 8-step, and TaoMate 3-step — with automatic **SLA Attention**, **Tiled H3 VAE (512px)**, **Spatial Tiling**, and **Context Windows** to fit 24 GB VRAM. |
+| **7** | **Extend & Movie Editor** | Click **Extend** (`E`) to continue any take from its last frame, then sequence clips in the **Movie** tab (`3`) and export one stitched MP4. |
+| **8** | **Live Stage, Library & Mobile** | Live REC preview + step progress on the stage, shared multi-device clip library with Favorites/Reuse/Bulk Delete, full keyboard control, and installable phone/tablet layout. |
 
-<p align="center"><img src="docs/screenshots/references.webp" alt="References, RefMods, and AI Enhance controls in Comfy Video Studio" width="100%"><br><sub><b>References, RefMods &amp; AI Enhance</b>: anchor subjects with <code>&lt;Picture 1..9&gt;</code>, stack RefMods adapters, and format or enhance prompts in place.</sub></p>
+---
 
-<p align="center"><img src="docs/screenshots/movie.webp" alt="Movie Editor tab sequencing clips into an exported MP4" width="100%"><br><sub><b>Movie Editor</b>: append takes into a working timeline, preview back-to-back, and export one stitched MP4.</sub></p>
+## Enhance & Upscale Presets (RTX 3090 24 GB)
+
+Built directly into the sidebar with measured extra render time on a 5-second `1344×768` clip:
+
+| Preset | Pipeline | Extra Time | Output | Best For |
+| :--- | :--- | :---: | :---: | :--- |
+| **Off · Native Draft** | Native H3 | `+0s` | `1×` (`768p`) | Iterating prompts, framing, and motion |
+| **Quick Polish · DLSS 5** | DLSS 5 1× DLAA (Preset M) | `~15s` | `1×` (`768p`) | Fast skin & edge polish, ~6.5% lower temporal flicker |
+| **Fast 2× · RelayVSR** | RelayVSR 2× (1-step int8) | `~20s` | `2×` (`1536p`) | **Daily driver** — fastest crisp 2× upscale |
+| **Keeper 4K · Kandinsky 2×** | Kandinsky 6.0 VSR 2× (2-step bf16) | `~75s` | `2×` (`1536p+`) | **Best 2× quality** — top temporal stability & texture |
+| **Max Quality · Kandinsky + DLSS 5** | Kandinsky 2× → DLSS 5 Preset M | `~95s` | `2×` (`1536p+`) | Hero / showcase shots with maximum micro-detail |
+| **Portrait · FaceRefine + RelayVSR** | FaceRefine Plus (`0.30`) → RelayVSR 2× | `~130s` | `2×` (`1536p`) | Medium/wide & Ref2V shots needing locked facial likeness |
+
+> **RIFE ×2 → 48 fps** can be toggled alongside any preset (`+~8s` at 1×, `+~25s` at 2×).
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/references.webp" alt="References, RefMods, and AI Enhance controls in Comfy Video Studio" width="100%"><br>
+  <sub><b>References, RefMods &amp; AI Enhance</b> — anchor subjects with <code>&lt;Picture 1..9&gt;</code>, stack RefMods adapters, and enhance prompts in place.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/movie.webp" alt="Movie Editor tab sequencing clips into an exported MP4" width="100%"><br>
+  <sub><b>Movie Editor</b> — sequence takes on a timeline, preview back-to-back, and export one stitched MP4.</sub>
+</p>
 
 <table>
   <tr>
-    <td width="70%"><img src="docs/screenshots/shortcuts.webp" alt="The keyboard shortcuts overlay"><p align="center"><sub><b>Shortcuts</b>: press <kbd>?</kbd> anywhere</sub></p></td>
-    <td width="30%"><img src="docs/screenshots/mobile.webp" alt="Comfy Video Studio on a phone"><p align="center"><sub><b>Phone</b>: the same studio, stacked</sub></p></td>
+    <td width="70%"><img src="docs/screenshots/shortcuts.webp" alt="The keyboard shortcuts overlay"><p align="center"><sub><b>Shortcuts</b> — press <kbd>?</kbd> anywhere</sub></p></td>
+    <td width="30%"><img src="docs/screenshots/mobile.webp" alt="Comfy Video Studio on a phone"><p align="center"><sub><b>Phone</b> — responsive stacked studio</sub></p></td>
   </tr>
 </table>
 
-<p align="center"><img src="docs/screenshots/library.webp" alt="Library grid with the six clips of the story" width="100%"><br><sub><b>Library</b>: every take with its prompt and settings. <b>Select</b> deletes in bulk.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/library.webp" alt="Library grid of generated video clips" width="100%"><br>
+  <sub><b>Library</b> — every take stored with its prompt and settings; bulk select &amp; favorite filtering.</sub>
+</p>
+
+---
 
 ## Install
 
-1. Build the node (see [Development](#development)) or take `ComfyUI-VideoStudio-v<version>.zip` from a release.
+1. Download `ComfyUI-VideoStudio-v<version>.zip` from Releases (or build from source below).
 2. Unzip it into `ComfyUI/custom_nodes/` and restart ComfyUI.
-3. Open `http://127.0.0.1:8188/video/`, or use **Extensions → Open Video Studio** in ComfyUI.
+3. Open `http://127.0.0.1:8188/video/`, or click **Extensions → Open Video Studio** in ComfyUI.
 
-The node has no Python dependencies; it only serves the page and keeps the clip library in `ComfyUI/user/video_studio/library.json`. Videos are saved to `output/video_studio/`.
+Clips are saved to `ComfyUI/output/video_studio/` and indexed in `ComfyUI/user/video_studio/library.json`.
 
-### What it needs
+### Requirements
 
-| | |
-| --- | --- |
-| **ComfyUI** | A recent build with the core MiniMax H3 nodes (`MiniMaxH3ImageToVideo`, `MiniMaxH3SigmaShift`) and `BlockSparseAttention`. |
-| **Custom nodes** | [ComfyUI-Pixaroma](https://gitlab.com/pixaroma/ComfyUI-Pixaroma) for **Free VRAM**, which runs before the text encoder and before the decode so 15-second clips fit in 24 GB. |
-| **Models** | An H3 video checkpoint in `diffusion_models/` (default: 10Eros Max 8-step turbo, int8), the H3 text encoder `qwen3vl_32b_minimax_h3_*` in `text_encoders/`, and the H3 video and audio VAEs in `vae/`. Anything else can be picked in **Models & LoRAs**. |
-| **Optional** | `rife_v4.26.safetensors` in `frame_interpolation/` for RIFE ×2; H3 speed LoRAs in `loras/H3/` for the base model. |
+| Component | What You Need |
+| :--- | :--- |
+| **ComfyUI** | Recent build with core MiniMax H3 nodes (`MiniMaxH3ImageToVideo`, `MiniMaxH3ReferenceToVideo`, `MiniMaxH3SigmaShift`). |
+| **Base Models** | An H3 video checkpoint in `diffusion_models/` (default: `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors`), text encoder `qwen3vl_32b_minimax_h3_*` in `text_encoders/`, and H3 video & audio VAEs in `vae/`. |
+| **VRAM Guard** | [ComfyUI-Pixaroma](https://gitlab.com/pixaroma/ComfyUI-Pixaroma) (`PixaromaFreeVram`) so 5–15s clips decode cleanly inside 24 GB VRAM. |
+| **Optional Post-Processing** | `relayvsr_x2_lightx2v_int8_convrot.safetensors` + Flash VAE for **RelayVSR 2×**; **Kandinsky 6.0 VSR 2.0** (`kandinsky-sr/`) for **Kandinsky 2×**; **DLSS 5** nodes; `rife_v4.26.safetensors` for **48 fps**; `yolo26m-face.pt` for **FaceRefine Plus**. |
 
-### How long it takes
+---
 
-On an RTX 3090 with the 10Eros turbo checkpoint: a 5-second 1024×768 take renders in about 2 minutes. The 15-second 1344×768 clips above, with RIFE to 48 fps, took 13–17 minutes each.
-
-## Keyboard shortcuts
+## Keyboard Shortcuts
 
 | Keys | Action |
-| --- | --- |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Queue takes (uses the ×1/×2/×4 picker; works while typing) |
+| :--- | :--- |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Queue takes (uses the `×1` / `×2` / `×4` picker; works while typing) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Enter</kbd> | Queue one take · queue four |
 | <kbd>Ctrl</kbd>+<kbd>.</kbd> | Cancel the running take |
-| <kbd>Space</kbd> · <kbd>←</kbd> <kbd>→</kbd> · <kbd>L</kbd> | Play/pause · previous/next clip · follow the live render |
-| <kbd>E</kbd> · <kbd>R</kbd> · <kbd>F</kbd> · <kbd>D</kbd> · <kbd>Shift</kbd>+<kbd>Del</kbd> | Extend · reuse settings and seed · favorite · download · delete |
-| <kbd>/</kbd> · <kbd>N</kbd> · <kbd>S</kbd> · <kbd>[</kbd> <kbd>]</kbd> · <kbd>T</kbd> | Prompt · new seed · next aspect · length −/+ 1 s · cycle takes |
-| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>?</kbd> · <kbd>Esc</kbd> | Studio/Library/Movie · all shortcuts · close |
+| <kbd>Space</kbd> · <kbd>←</kbd> <kbd>→</kbd> · <kbd>L</kbd> | Play/pause · previous/next clip · follow live render |
+| <kbd>E</kbd> · <kbd>R</kbd> · <kbd>F</kbd> · <kbd>D</kbd> · <kbd>Shift</kbd>+<kbd>Del</kbd> | Extend · reuse settings &amp; seed · favorite · download · delete |
+| <kbd>/</kbd> · <kbd>N</kbd> · <kbd>S</kbd> · <kbd>[</kbd> <kbd>]</kbd> · <kbd>T</kbd> | Focus prompt · new seed · next aspect · length −/+ 1s · cycle takes |
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>?</kbd> · <kbd>Esc</kbd> | Studio / Library / Movie · shortcuts help · close |
 
-On a Mac, <kbd>Ctrl</kbd> is <kbd>⌘</kbd>.
+*(On macOS, <kbd>Ctrl</kbd> is <kbd>⌘</kbd>.)*
+
+---
 
 ## Development
 
 ```bash
 npm install
-npm run dev        # http://localhost:5192, proxies ComfyUI on :8188
-npm test           # vitest: graph builder, shortcuts, sizing
-npm run package -- --install ../ComfyUI/custom_nodes   # build, zip to release/, copy into ComfyUI
+npm run dev        # http://localhost:5192 (proxies ComfyUI on :8188)
+npm test           # vitest: graph builder, shortcuts, node classes
+npm run build      # tsc -b && vite build
+npm run package -- --install ../ComfyUI/custom_nodes
 ```
 
-`COMFY_TARGET` points the dev proxy at another ComfyUI. Web-only changes go live after `npm run package` without restarting ComfyUI; changes to `package/__init__.py` need a restart. `python package/tests/test_routes.py` checks the library routes without ComfyUI.
+- Set `COMFY_TARGET` to proxy a remote ComfyUI instance during development.
+- Frontend-only changes go live after copying `dist/` into `ComfyUI/custom_nodes/ComfyUI-VideoStudio/dist` (no ComfyUI restart needed); Python changes in `package/` require a restart.
 
-**How it works:** the page builds ComfyUI API prompts in [`src/lib/graph.ts`](src/lib/graph.ts) and queues them over ComfyUI's own `/prompt` and WebSocket, so there is no workflow file to load. One `MiniMaxH3ImageToVideo` node covers every mode; the frames you drop in decide which inputs are wired.
-
-**Built with** React 19, Vite, TypeScript, Tailwind CSS 4, Zustand and lucide icons. The node side is a small aiohttp route file inside ComfyUI.
+**Built with** React 19, Vite 8, TypeScript, Tailwind CSS v4, Zustand, and Lucide Icons.

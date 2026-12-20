@@ -558,7 +558,7 @@ export interface EnhanceOptions {
   refImages?: string[];
 }
 
-export const DEFAULT_VLM = 'qwen3vl_4b_uncensored_int8_convrot.safetensors';
+export const DEFAULT_VLM = 'qwen3.5_9b_uncensored_int8_convrot.safetensors';
 
 /** Local VLM prompt enhancer graph (ComfyUI-H3-AutoPrompt -> PreviewAny). */
 export function buildEnhancePrompt(opts: EnhanceOptions): ApiPrompt {

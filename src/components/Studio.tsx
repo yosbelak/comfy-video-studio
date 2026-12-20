@@ -334,7 +334,7 @@ function Composer() {
     ...refVideos.map((_, i) => `<Video ${i + 1}>`),
   ];
 
-  const isRef2va = (s.enhancerBackend ?? 'ref2va') === 'ref2va';
+  const isRef2va = (s.enhancerBackend ?? 'vlm') === 'ref2va';
   const enhanceInputsSummary =
     refImages.length || refVideos.length
       ? [refImages.length ? `${refImages.length} ref img` : '', refVideos.length ? `${refVideos.length} ref vid` : ''].filter(Boolean).join(' · ')

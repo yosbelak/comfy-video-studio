@@ -253,10 +253,10 @@ export async function interrogateVideo(source: { file?: File; ref?: FileRef }): 
   }
 }
 
-/** Run configured AI Prompt Enhancer (Qwen 3.8-27B-Ref2VA or ComfyUI MiniMaxH3AutoPrompt). */
+/** Run configured AI Prompt Enhancer (ComfyUI Qwen 3.5 VLM or LM Studio Qwen 3.8-27B-Ref2VA). */
 export async function enhanceWithVlm(): Promise<boolean> {
   const s = useCreate.getState();
-  if ((s.enhancerBackend ?? 'ref2va') === 'ref2va') {
+  if (s.enhancerBackend === 'ref2va') {
     return enhanceWithRef2VA();
   }
   const info = useRuntime.getState().objectInfo;

@@ -98,7 +98,7 @@ export const useCreate = create<CreateState>()(
       refMods: [],
       refModRetention: 1.0,
       avatarAudio: undefined,
-      enhancerBackend: 'ref2va',
+      enhancerBackend: 'vlm',
       ref2vaEndpoint: DEFAULT_REF2VA_ENDPOINT,
       ref2vaModel: DEFAULT_REF2VA_MODEL,
       ref2vaAutoUnload: true,
@@ -112,7 +112,7 @@ export const useCreate = create<CreateState>()(
     }),
     {
       name: 'video-studio-create',
-      version: 8,
+      version: 9,
       migrate: (persisted: unknown, version: number) => {
         const st = (persisted ?? {}) as Record<string, unknown>;
         if (st.ref2vaModel === 'minimax-h3-prompt-rewriter-qwen3.8-27b-ref2va') {
@@ -132,6 +132,10 @@ export const useCreate = create<CreateState>()(
         }
         if (version < 8 && (st.upscale === 'h3_tiled_1.5x' || st.upscale === 'h3_tiled_2x')) {
           st.upscale = 'off';
+        }
+        if (version < 9) {
+          st.enhancerBackend = 'vlm';
+          st.vlmModel = DEFAULT_VLM;
         }
         return st as unknown as CreateState;
       },

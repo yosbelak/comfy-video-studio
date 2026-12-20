@@ -803,7 +803,16 @@ function AdvancedModels() {
     () => ({
       unet: [PI_H3_2STEP_MODEL, ...comboOptions(info, 'UNETLoader', 'unet_name').filter((x) => /h3/i.test(x) && !/image/i.test(x))],
       clip: Array.from(new Set([...comboOptions(info, 'CLIPLoader', 'clip_name'), ...comboOptions(info, 'CLIPLoaderGGUF', 'clip_name')])).filter((x) => /minimax|h3/i.test(x)),
-      vlm: comboOptions(info, 'CLIPLoader', 'clip_name').filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x)),
+      vlm: comboOptions(info, 'CLIPLoader', 'clip_name')
+        .filter((x) => /qwen/i.test(x) && !/minimax|h3/i.test(x))
+        .sort((a, b) => {
+          const rank = (n: string) => {
+            const is35 = /qwen3\.?5|qwen35/i.test(n) ? 0 : 100;
+            const size = Number(n.match(/(\d+(?:\.\d+)?)b(?![a-z])/i)?.[1] ?? 99);
+            return is35 + size;
+          };
+          return rank(a) - rank(b);
+        }),
       vae: comboOptions(info, 'VAELoader', 'vae_name').filter((x) => /h3/i.test(x)),
       lora: comboOptions(info, 'LoraLoaderModelOnly', 'lora_name').filter((x) => /h3/i.test(x)),
     }),
@@ -888,14 +897,14 @@ function AdvancedModels() {
         <select
           aria-label="Prompt Enhancer backend"
           className={cn(fieldCls, 'h-8 py-0 text-xs')}
-          value={s.enhancerBackend ?? 'ref2va'}
+          value={s.enhancerBackend ?? 'vlm'}
           onChange={(e) => s.set({ enhancerBackend: e.target.value as 'ref2va' | 'vlm' })}
         >
+          <option value="vlm">ComfyUI VLM (Qwen 3.5 · Fast)</option>
           <option value="ref2va">Qwen 3.8-27B-Ref2VA (LM Studio)</option>
-          <option value="vlm">ComfyUI VLM (MiniMaxH3AutoPrompt)</option>
         </select>
       </div>
-      {(s.enhancerBackend ?? 'ref2va') === 'ref2va' ? (
+      {(s.enhancerBackend ?? 'vlm') === 'ref2va' ? (
         <div className="space-y-2 rounded-lg border border-line bg-bg/60 p-2.5">
           <div>
             <Label hint="LM Studio">Ref2VA Endpoint</Label>

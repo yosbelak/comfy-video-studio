@@ -39,7 +39,7 @@ except ImportError:
     video_interrogator = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(video_interrogator)
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 DIST = os.path.join(HERE, "dist")
 INDEX = os.path.join(DIST, "index.html")
